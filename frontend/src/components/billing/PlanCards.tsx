@@ -47,7 +47,7 @@ export function PlanCards({ currentPlan, onChoose, chooseLabel }: PlanCardsProps
                 type="button"
                 disabled={current || key === 'free'}
                 onClick={() => onChoose(key)}
-                className={`mt-5 min-h-[44px] rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-default disabled:opacity-60 ${featured ? 'btn-primary' : 'border border-border hover:bg-secondary'}`}
+                className={`mt-5 min-h-[44px] w-full justify-center rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-default disabled:opacity-60 ${featured ? 'btn-primary' : 'border border-border hover:bg-secondary'}`}
               >
                 {current ? 'Your plan' : key === 'free' ? 'Included' : chooseLabel ? chooseLabel(key) : `Get ${plan.name}`}
               </button>

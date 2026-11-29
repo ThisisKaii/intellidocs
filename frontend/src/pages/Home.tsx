@@ -878,7 +878,7 @@ export default function HomePage(): JSX.Element {
                 <input
                   id="drive-search-input"
                   type="text"
-                  placeholder="Search documents, folders, class codes..."
+                  placeholder={professorFeaturesEnabled ? "Search documents, folders, class codes..." : "Search documents and folders..."}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="w-full h-11 pl-11 pr-20 rounded-2xl bg-card text-foreground placeholder:text-muted-foreground text-sm outline-none border border-border/70 transition-all hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-xs"
