@@ -742,6 +742,8 @@ export async function getDocumentVersions(
   documentId: string,
   userId: string,
   tabId?: string,
+  /** Leave out versions older than this (the plan's history window). */
+  since?: string,
 ): Promise<DocumentVersion[]> {
   // Only the owner may read the version history of a document.
   const doc = await getDocumentById(documentId, userId)
@@ -750,7 +752,8 @@ export async function getDocumentVersions(
   // megabytes a row, and fifty of them timed the query out, so History could not open at all. A
   // version's body is read on its own when it is compared or restored (getDocumentVersion).
   const list = (forTab: string | undefined, columns: string) => {
-    const query = supabase.from('document_versions').select(columns).eq('document_id', doc.id)
+    let query = supabase.from('document_versions').select(columns).eq('document_id', doc.id)
+    if (since) query = query.gte('created_at', since)
     return (forTab ? query.or(`tab_id.eq.${forTab},tab_id.is.null`) : query).order('created_at', { ascending: false }).limit(50)
   }
   let { data, error } = await list(tabId, VERSION_LIST_COLUMNS)

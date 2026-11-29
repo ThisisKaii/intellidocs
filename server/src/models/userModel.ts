@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
 import { Plan, RoleName, StorageSummary, VerificationStatus } from '../types/index'
-import { effectivePlan, PlanRow } from '../utils/plan'
+import { effectivePlan, PLAN_LIMITS, PlanRow } from '../utils/plan'
 import { namesMetadata, readAccountNames, type AccountNames } from '../utils/accountNames'
 import {
   saveVerificationDocument,
@@ -19,7 +19,7 @@ const supabase = createClient(
  * Storage quota per role in bytes: document text plus pictures (migration 050). A student's
  * 100 MB holds a 1,400-page thesis with its pictures (about 85 MB once they are shrunk on import).
  * New accounts start as `user`; academic verification (student, professor) and admin raise the
- * cap. Pro subscribers receive 350 MB (or keep 500 MB if admin; see getUserStorageSummary).
+ * cap. The plan sets its own storage (utils/plan.ts); an account gets whichever is larger.
  */
 export const STORAGE_QUOTA_BYTES: Record<RoleName, number> = {
   user: 25 * 1024 * 1024,
@@ -28,7 +28,6 @@ export const STORAGE_QUOTA_BYTES: Record<RoleName, number> = {
   admin: 500 * 1024 * 1024,
 }
 
-export const PRO_STORAGE_QUOTA_BYTES = 350 * 1024 * 1024
 
 /**
  * Create an email/password account with the person's names in Auth metadata
@@ -138,10 +137,8 @@ export async function getUserStorageSummary(userId: string): Promise<StorageSumm
     console.error('Storage summary size query failed (degrading to 0; is migration 027 applied?):', e)
   }
 
-  const quotaBytes =
-    plan === 'pro'
-      ? Math.max(STORAGE_QUOTA_BYTES[role], PRO_STORAGE_QUOTA_BYTES)
-      : STORAGE_QUOTA_BYTES[role]
+  // The larger of the plan's storage and the role's (a verified student keeps 100 MB on Free).
+  const quotaBytes = Math.max(STORAGE_QUOTA_BYTES[role], PLAN_LIMITS[plan].storageMb * 1024 * 1024)
 
   return { usedBytes, quotaBytes, role, plan }
 }

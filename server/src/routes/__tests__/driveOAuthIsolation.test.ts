@@ -22,6 +22,7 @@ jest.mock('../../middleware/authMiddleware', () => ({
     req.user = { id: userId, email: `${userId}@example.test` }
     next()
   },
+  authMiddlewareBeforeLoginCode: (_req: Request, _res: Response, next: NextFunction): void => next(),
   requireAdmin: (_req: Request, _res: Response, next: NextFunction): void => next(),
   requireApprovedProfessor: (_req: Request, _res: Response, next: NextFunction): void => next(),
   requireProfessorForClassFolder: (_req: Request, _res: Response, next: NextFunction): void => next(),

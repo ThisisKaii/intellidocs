@@ -1,4 +1,4 @@
-import { Download, FileText, UserCog } from 'lucide-react'
+import { UploadCloud, Download, FileText, Lock, RefreshCw, UserCog } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +12,8 @@ import { ToolButton } from './RibbonControls'
 export interface ToolbarExportActions {
   onWord: () => void
   onPdf: () => void
+  /** Save to Google Drive (Basic and Pro; locked shows a lock and opens the plans). */
+  drive?: { onSave: () => void; syncEnabled: boolean; onToggleSync: () => void; locked: boolean }
 }
 
 interface ToolbarOverflowMenuProps {
@@ -38,6 +40,25 @@ export function ToolbarOverflowMenu({ disabled, exportActions, onOpenPersonaliza
         <DropdownMenuItem onSelect={exportActions.onPdf}>
           <span style={ITEM_STYLE}><FileText style={ICON_STYLE} /> PDF (.pdf)</span>
         </DropdownMenuItem>
+        {exportActions.drive && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={exportActions.drive.onSave} data-testid="save-to-drive">
+              <span style={ITEM_STYLE}>
+                <UploadCloud style={ICON_STYLE} /> Save to Google Drive
+                {exportActions.drive.locked && <Lock aria-label="Basic and Pro" style={{ ...ICON_STYLE, marginLeft: 'auto' }} />}
+              </span>
+            </DropdownMenuItem>
+            {!exportActions.drive.locked && (
+              <DropdownMenuItem onSelect={exportActions.drive.onToggleSync}>
+                <span style={ITEM_STYLE}>
+                  <RefreshCw style={ICON_STYLE} /> Keep in sync with Drive
+                  <span style={{ marginLeft: 'auto', fontSize: '11px', opacity: 0.7 }}>{exportActions.drive.syncEnabled ? 'On' : 'Off'}</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
         {onOpenPersonalization && (
           <>
             <DropdownMenuSeparator />

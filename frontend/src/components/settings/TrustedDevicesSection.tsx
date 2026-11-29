@@ -18,7 +18,7 @@ export function TrustedDevicesSection(): JSX.Element {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api.devices.list().then(setDevices).catch(() => setDevices([]))
+    api.auth.devices.list().then(setDevices).catch(() => setDevices([]))
   }, [])
 
   /** Forget one device, or all of them (which also forgets this browser). */
@@ -26,7 +26,7 @@ export function TrustedDevicesSection(): JSX.Element {
     setBusy(true)
     setError('')
     try {
-      await api.devices.forget(id)
+      await api.auth.devices.forget(id)
       if (!id) setDeviceToken(null)
       setDevices((current) => (id ? (current ?? []).filter((device) => device.id !== id) : []))
     } catch (err) {

@@ -501,6 +501,94 @@ export default function Document(): JSX.Element {
   const [sidePanelTab, setSidePanelTab] = useState<SidePanelTab>('assistant')
   // A professor's grade and comments on this submission (owner or reviewing professor only).
   const [feedback, setFeedback] = useState<DocumentFeedback | null>(null)
+  // Save to Google Drive (Basic and Pro): a short status line, and "keep in sync" per document.
+  const [driveNotice, setDriveNotice] = useState<{ text: string; link?: string | null } | null>(null)
+  const driveNoticeTimer = useRef<number | null>(null)
+  const driveSyncKey = `intellidocs.driveSync.${id ?? ''}`
+  const [driveSync, setDriveSync] = useState<boolean>(() => {
+    try { return localStorage.getItem(`intellidocs.driveSync.${id ?? ''}`) === '1' } catch { return false }
+  })
+  const driveSyncRef = useRef(driveSync)
+  driveSyncRef.current = driveSync
+  const lastDriveSaveRef = useRef(0)
+  const driveLocked = (user?.plan ?? 'free') === 'free'
+
+  /** Show the Drive status line for a few seconds. */
+  function showDriveNotice(text: string, link?: string | null): void {
+    setDriveNotice({ text, link })
+    if (driveNoticeTimer.current !== null) window.clearTimeout(driveNoticeTimer.current)
+    driveNoticeTimer.current = window.setTimeout(() => setDriveNotice(null), 6000)
+  }
+
+  /** Save this document to Google Drive; `quiet` (sync after autosave) only speaks up on failure. */
+  async function saveToDrive(quiet = false): Promise<void> {
+    if (!id) return
+    if (driveLocked) {
+      window.dispatchEvent(new CustomEvent('plan:limit', { detail: { message: 'Saving to Google Drive is part of Basic and Pro.', code: 'plan_feature_locked', kind: 'driveSave', limit: null, plan: 'free' } }))
+      return
+    }
+    lastDriveSaveRef.current = Date.now()
+    if (!quiet) showDriveNotice('Saving to Google Drive…')
+    try {
+      const saved = await api.drive.saveDocument(id)
+      if (!quiet) showDriveNotice(saved.created ? 'Saved to Google Drive as a new Google Doc.' : 'Google Drive copy updated.', saved.webViewLink)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not save to Google Drive'
+      showDriveNotice(/connect google drive/i.test(message) ? 'Connect Google Drive in Settings → Security first.' : message)
+    }
+  }
+
+  /** Turn "keep in sync" on or off for this document; turning it on saves once straight away. */
+  function toggleDriveSync(): void {
+    const next = !driveSync
+    setDriveSync(next)
+    try { localStorage.setItem(driveSyncKey, next ? '1' : '0') } catch { /* storage blocked: on for this visit only */ }
+    showDriveNotice(next ? 'This document will be saved to Google Drive as you work (every 5 minutes at most).' : 'Drive sync is off for this document.')
+    if (next) void saveToDrive(true)
+  }
+
+  // Formatting suggestions the plan still allows this week (null: unlimited or not known yet).
+  const suggestionAllowanceRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!user?.id || shareToken) return
+    api.billing.usage()
+      .then((usage) => {
+        const weekly = usage.weekly.find((item) => item.kind === 'suggestion_applied')
+        suggestionAllowanceRef.current = weekly && weekly.limit !== null ? Math.max(0, weekly.limit - weekly.used) : null
+      })
+      .catch(() => { suggestionAllowanceRef.current = null })
+  }, [user?.id, shareToken])
+
+  /**
+   * Count `count` applied formatting suggestions against the plan's weekly allowance. Returns false
+   * (and opens the plan chooser) when they would go past it; the server keeps the real count.
+   */
+  function allowSuggestions(count: number): boolean {
+    if (count <= 0) return true
+    const remaining = suggestionAllowanceRef.current
+    if (remaining !== null && count > remaining) {
+      window.dispatchEvent(new CustomEvent('plan:limit', {
+        detail: {
+          message: remaining === 0
+            ? 'You have applied all the formatting suggestions your plan allows this week.'
+            : `Your plan allows ${remaining} more formatting ${remaining === 1 ? 'suggestion' : 'suggestions'} this week, and this would apply ${count}.`,
+          code: 'plan_limit_reached',
+          kind: 'suggestion_applied',
+          limit: null,
+          plan: user?.plan ?? 'free',
+        },
+      }))
+      return false
+    }
+    if (remaining !== null) suggestionAllowanceRef.current = remaining - count
+    api.usage.consume('suggestion_applied', count)
+      .then((usage) => {
+        const weekly = usage.weekly.find((item) => item.kind === 'suggestion_applied')
+        suggestionAllowanceRef.current = weekly && weekly.limit !== null ? Math.max(0, weekly.limit - weekly.used) : null
+      })
+      .catch((error: { status?: number }) => { if (error.status === 402) suggestionAllowanceRef.current = 0 })
+    return true
+  }
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [showSuggestions, setShowSuggestions] = useState<boolean>(false)
   const [formatPrompt, setFormatPrompt] = useState<FormatSuggestion | null>(null)
@@ -2070,6 +2158,8 @@ export default function Document(): JSX.Element {
       // back (it used to overwrite them in the editor), and say Saved only once nothing waits to be saved.
       saveRetryCountRef.current = 0
       setSaveStatus(pendingSaveRef.current ? 'unsaved' : 'saved')
+      // Keep in sync with Drive: after a save, at most once every 5 minutes.
+      if (driveSyncRef.current && Date.now() - lastDriveSaveRef.current > 5 * 60 * 1000) void saveToDrive(true)
       setStorageFull(false)
       if (!pendingSaveRef.current) clearLocalDraft(tabDraftKey(id, savingTab))
       if (id) void evictCachedDocument(id)
@@ -2558,6 +2648,8 @@ export default function Document(): JSX.Element {
     setIeeeCopyBusy(true)
     setIeeeCopyError('')
     try {
+      // One IEEE conversion of the plan's weekly allowance (a 402 opens the plan chooser).
+      await api.usage.consume('ieee_convert')
       let ieeeHtml: string | null = null
       if (isTabbed && docTabs && id) {
         const wholeHtml = await bodyForExport({ kind: 'whole' }, {
@@ -3050,6 +3142,7 @@ export default function Document(): JSX.Element {
 
   function handlePromptAccept(format: string | FormatSuggestion): void {
     if (editor && !editor.isEditable) return
+    if (!allowSuggestions(1)) return
     const applied = typeof format === 'string' ? format : format.format
     const confidence =
       typeof format === 'string' ? formatPrompt?.confidence : format.confidence
@@ -3114,6 +3207,7 @@ export default function Document(): JSX.Element {
       }
     }
     targets.sort((a, b) => b.from - a.from)
+    if (!allowSuggestions(targets.length)) return
 
     for (const { s, from, to } of targets) {
       const presetGoverns = Boolean(findAcademicPreset(formattingPreset)) && structuralRole(s.format) !== null
@@ -3166,6 +3260,7 @@ export default function Document(): JSX.Element {
     const confidence = prompt.confidence
     const members = prompt.groupMembers ?? []
     if (members.length === 0) return
+    if (!allowSuggestions(members.length + 1)) return
     const isLearned = prompt.suggestionSource === 'learned'
 
     const previous = editor.state.selection
@@ -3463,6 +3558,7 @@ export default function Document(): JSX.Element {
       [{ from: suggestion.from, to: suggestion.to }, ...(suggestion.groupMembers ?? [])].map((range) => ({ suggestion, range }))
     )
     places.sort((a, b) => b.range.from - a.range.from)
+    if (!allowSuggestions(places.length)) return 0
     const previous = editor.state.selection
     for (const { suggestion, range } of places) {
       const captures = suggestion.captures
@@ -4490,6 +4586,7 @@ export default function Document(): JSX.Element {
               onOpenCaptionSettings={readOnly ? undefined : () => { setCaptionError(''); setCaptionDialogOpen(true) }}
               onOpenPersonalization={() => setProfileModalOpen(true)}
               onExportRequest={requestExport}
+              driveActions={readOnly || shareToken ? undefined : { onSave: () => { void saveToDrive() }, syncEnabled: driveSync, onToggleSync: toggleDriveSync, locked: driveLocked }}
               onConvertToIeeeCopy={readOnly ? undefined : () => { setIeeeCopyError(''); setIeeeCopyOpen(true) }}
               wholeBodyActionsBlocked={isTabbed ? 'This document is split into tabs. Merge the tabs first (left panel) to import a file over it or restructure it.' : null}
               onBlockedAction={setTabError}
@@ -4981,6 +5078,15 @@ export default function Document(): JSX.Element {
               >
                 Dismiss
               </button>
+            </div>
+          )}
+
+          {driveNotice && (
+            <div role="status" data-testid="drive-notice" className="fixed bottom-6 left-1/2 z-[120] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm shadow-lg">
+              <span>{driveNotice.text}</span>
+              {driveNotice.link && (
+                <a href={driveNotice.link} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">Open</a>
+              )}
             </div>
           )}
 

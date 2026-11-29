@@ -1,4 +1,5 @@
 import { Request, Response } from 'express'
+import { assertCanAddCollaborator, sendPlanLimit } from '../skills/checkPlanAllowance'
 import crypto from 'node:crypto'
 import * as documentModel from '../models/documentModel'
 import * as shareModel from '../models/shareModel'
@@ -62,6 +63,7 @@ export async function createShare(req: Request, res: Response): Promise<void> {
     if (await shareModel.findExistingShare(id, targetUser?.id ?? null, target)) {
       res.status(409).json({ error: 'That person already has access to this document' }); return
     }
+    await assertCanAddCollaborator(userId, id)
     const share = await shareModel.createShare(
       id,
       userId,
@@ -71,6 +73,7 @@ export async function createShare(req: Request, res: Response): Promise<void> {
     )
     res.status(201).json(await shareModel.withCollaborator(share))
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : 'Unknown error'
     res.status(500).json({ error: message })
   }
@@ -298,8 +301,9 @@ export async function joinWithCode(req: Request, res: Response): Promise<void> {
       return
     }
 
-    res.json(await shareModel.joinByShareCode(userId, code))
+    res.json(await shareModel.joinByShareCode(userId, code, Date.now(), assertCanAddCollaborator))
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     if (error instanceof shareModel.ShareCodeError) {
       res.status(error.status).json({ error: error.message })
       return

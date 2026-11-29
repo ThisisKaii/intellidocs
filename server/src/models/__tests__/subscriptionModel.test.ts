@@ -1,11 +1,5 @@
-import {
-  cancelSubscription,
-  getSubscription,
-  resumeSubscription,
-  startProSubscription,
-  toSubscriptionStatus,
-} from '../subscriptionModel'
-import { effectivePlan, nextRenewal } from '../../utils/plan'
+import { cancelSubscription, getSubscription, startSubscription, toSubscriptionStatus } from '../subscriptionModel'
+import { daysLeft, effectivePlan, usageWeek } from '../../utils/plan'
 import { checkoutSchema } from '../../../schemas/billingSchemas'
 
 /** The stubbed user_profiles row, updated in place by `.update()`. */
@@ -38,69 +32,72 @@ describe('mock subscription', () => {
   })
 
   it('starts on the free plan', async () => {
-    await expect(getSubscription('u1')).resolves.toEqual({ plan: 'free', startedAt: null, renewsAt: null, canceledAt: null })
+    await expect(getSubscription('u1')).resolves.toEqual({ plan: 'free', startedAt: null, expiresAt: null, daysLeft: 0 })
   })
 
-  it('checkout starts Pro for 30 days', async () => {
+  it('checkout starts Basic or Pro for 30 days', async () => {
     const before = Date.now()
-    const status = await startProSubscription('u1')
-    expect(status.plan).toBe('pro')
-    const renews = Date.parse(status.renewsAt!)
-    expect(renews - before).toBeGreaterThanOrEqual(30 * DAY - 1000)
-    expect(renews - before).toBeLessThanOrEqual(30 * DAY + 5000)
+    const status = await startSubscription('u1', 'basic')
+    expect(status.plan).toBe('basic')
+    expect(status.daysLeft).toBe(30)
+    const ends = Date.parse(status.expiresAt!)
+    expect(ends - before).toBeGreaterThanOrEqual(30 * DAY - 1000)
+    expect(ends - before).toBeLessThanOrEqual(30 * DAY + 5000)
   })
 
-  it('a second checkout does not restart an active period', async () => {
-    await startProSubscription('u1')
-    const writes = state.updates.length
-    await startProSubscription('u1')
-    expect(state.updates.length).toBe(writes)
+  it('buying the same plan again adds 30 days to the end date', async () => {
+    const first = await startSubscription('u1', 'pro')
+    const renewed = await startSubscription('u1', 'pro')
+    expect(Date.parse(renewed.expiresAt!) - Date.parse(first.expiresAt!)).toBe(30 * DAY)
   })
 
-  it('cancel keeps Pro until the period ends, and resume undoes it', async () => {
-    await startProSubscription('u1')
-    const cancelled = await cancelSubscription('u1')
-    expect(cancelled.plan).toBe('pro')
-    expect(cancelled.canceledAt).not.toBeNull()
-
-    const resumed = await resumeSubscription('u1')
-    expect(resumed.canceledAt).toBeNull()
-    expect(resumed.plan).toBe('pro')
+  it('switching plans starts a new period', async () => {
+    await startSubscription('u1', 'basic')
+    const pro = await startSubscription('u1', 'pro')
+    expect(pro.plan).toBe('pro')
+    expect(pro.daysLeft).toBe(30)
   })
 
-  it('cancel on a free plan does nothing', async () => {
+  it('cancel returns to Free now; on Free it does nothing', async () => {
     await cancelSubscription('u1')
     expect(state.updates).toHaveLength(0)
+    await startSubscription('u1', 'pro')
+    const status = await cancelSubscription('u1')
+    expect(status.plan).toBe('free')
   })
 })
 
 describe('plan helpers', () => {
   const now = new Date('2026-11-05T00:00:00Z')
 
-  it('treats a lapsed cancelled plan as free', () => {
-    expect(effectivePlan({ plan: 'pro', plan_canceled_at: '2026-09-01T00:00:00Z', plan_renews_at: '2026-10-01T00:00:00Z' }, now)).toBe('free')
+  it('a paid plan lapses to Free after its end date', () => {
+    expect(effectivePlan({ plan: 'pro', plan_renews_at: '2026-11-04T00:00:00Z' }, now)).toBe('free')
+    expect(effectivePlan({ plan: 'basic', plan_renews_at: '2026-11-06T00:00:00Z' }, now)).toBe('basic')
+    expect(effectivePlan({ plan: 'pro', plan_renews_at: null }, now)).toBe('free')
+    expect(effectivePlan(null, now)).toBe('free')
   })
 
-  it('auto-renews an uncancelled plan by whole periods', () => {
-    const next = nextRenewal('2026-10-01T00:00:00Z', now)
-    expect(next).toBe('2026-11-30T00:00:00.000Z')
+  it('counts whole days left', () => {
+    expect(daysLeft('2026-11-05T12:00:00Z', now)).toBe(1)
+    expect(daysLeft('2026-11-04T00:00:00Z', now)).toBe(0)
   })
 
-  it('reports the end date (not a renewal) for a cancelled plan', () => {
-    const status = toSubscriptionStatus(
-      { plan: 'pro', plan_started_at: '2026-10-20T00:00:00Z', plan_canceled_at: '2026-11-01T00:00:00Z', plan_renews_at: '2026-11-19T00:00:00Z' },
-      now,
-    )
-    expect(status).toMatchObject({ plan: 'pro', renewsAt: '2026-11-19T00:00:00Z' })
-  })
-})
-
-describe('checkout schema', () => {
-  it('accepts only the plan', () => {
-    expect(checkoutSchema.safeParse({ plan: 'pro' }).success).toBe(true)
+  it('weeks start on the anchor and roll over every 7 days', () => {
+    const anchor = '2026-11-01T00:00:00Z'
+    const first = usageWeek(anchor, new Date('2026-11-03T00:00:00Z'))
+    const second = usageWeek(anchor, new Date('2026-11-09T00:00:00Z'))
+    expect(first.start.toISOString()).toBe('2026-11-01T00:00:00.000Z')
+    expect(first.end.toISOString()).toBe('2026-11-08T00:00:00.000Z')
+    expect(second.index).toBe(first.index + 1)
   })
 
-  it('rejects payment details', () => {
-    expect(checkoutSchema.safeParse({ plan: 'pro', cardNumber: '4242424242424242' }).success).toBe(false)
+  it('toSubscriptionStatus hides an expired plan', () => {
+    expect(toSubscriptionStatus({ plan: 'basic', plan_renews_at: '2026-01-01T00:00:00Z' }, now).plan).toBe('free')
+  })
+
+  it('checkout accepts only basic or pro and no payment fields', () => {
+    expect(checkoutSchema.safeParse({ plan: 'basic' }).success).toBe(true)
+    expect(checkoutSchema.safeParse({ plan: 'free' }).success).toBe(false)
+    expect(checkoutSchema.safeParse({ plan: 'pro', card: '4242' }).success).toBe(false)
   })
 })

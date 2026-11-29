@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { ArrowLeft, BookOpen, FileText, Globe, Layers, Loader2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, Download, FileText, Globe, Layers, Loader2 } from 'lucide-react'
+import { exportDocumentPdf, planHasCleanPdf } from '@/lib/thesisExport'
+import type { WebOriginalityResult } from '@/services/api'
 import {
   api,
   type DocumentRecord,
@@ -54,6 +56,26 @@ function safeHref(url: string): string | undefined {
 }
 
 type CheckScope = 'all' | 'chapter' | 'pages'
+
+/** Escape text for the printed report. */
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+/** Print the online originality report (score, services, matched passages) to PDF. Pro only. */
+function downloadOriginalityReport(title: string, result: WebOriginalityResult): void {
+  const passages = result.passages.map((passage) => `
+    <h3>${Math.round(passage.similarity)}% · ${escapeHtml(passage.source_title || passage.source_url)}</h3>
+    <p><em>“${escapeHtml(passage.text)}”</em></p>
+    <p>Source: ${escapeHtml(passage.source_url)}</p>`).join('')
+  const services = result.providers.map((provider) => `<li>${escapeHtml(provider.name)}: ${provider.status === 'searched' ? 'searched' : provider.status.replace('_', ' ')}</li>`).join('')
+  const html = `<h1>Originality report</h1>
+    <p><strong>${escapeHtml(title)}</strong> · ${new Date().toLocaleString()}</p>
+    <p><strong>${result.overlap_percent}%</strong> match with published sources (${result.sources.length} sources compared).</p>
+    <h2>Services searched</h2><ul>${services}</ul>
+    <h2>Matched passages</h2>${passages || '<p>None.</p>'}`
+  exportDocumentPdf(html, `${title} – originality report`, { brandFooter: false })
+}
 
 /**
  * View-only page: compares the document (or a targeted chapter/page range) against
@@ -313,7 +335,22 @@ export default function Originality(): JSX.Element {
                       <strong className="text-lg">{webResult.overlap_percent}%</strong> match with published sources
                     </p>
                   )}
-                  {!webResult.note && webResult.passages.length === 0 && (
+                  {!webResult.note && webResult.report_locked && (
+                    <p className="mt-2 mb-0 rounded-lg border border-border bg-muted/50 p-2.5 text-xs text-muted-foreground" data-testid="originality-report-locked">
+                      Your plan shows the score. The matched sources and passages are in the full report on{' '}
+                      <Link to="/plans" className="font-medium text-primary hover:underline">Pro</Link>.
+                    </p>
+                  )}
+                  {!webResult.note && !webResult.report_locked && webResult.passages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => (planHasCleanPdf() ? downloadOriginalityReport(document?.title ?? 'Document', webResult) : window.dispatchEvent(new CustomEvent('plan:limit', { detail: { message: 'Downloading the originality report as a PDF is a Pro feature.', code: 'plan_feature_locked', kind: 'originalityReportPdf', limit: null, plan: 'free' } })))}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      <Download className="size-3.5" /> Download report (PDF)
+                    </button>
+                  )}
+                  {!webResult.note && !webResult.report_locked && webResult.passages.length === 0 && (
                     <p className="mt-2 mb-0 text-sm text-muted-foreground">
                       No matching passages found in the {webResult.sources.length} source{webResult.sources.length === 1 ? '' : 's'} compared.
                     </p>

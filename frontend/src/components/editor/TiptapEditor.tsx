@@ -60,7 +60,7 @@ import { convertToIeee } from './ieeeConvertCommand'
 import EditorStylesPanel from './EditorStylesPanel'
 import { IeeeRestructureDialog } from './IeeeRestructureDialog'
 import { IeeeLayoutMenu } from './IeeeLayoutMenu'
-import { ToolbarOverflowMenu } from './ToolbarOverflowMenu'
+import { ToolbarOverflowMenu, type ToolbarExportActions } from './ToolbarOverflowMenu'
 import { InsertTablePicker } from './InsertTablePicker'
 import { ToolButton, Divider, RibbonGroup, FOCUS_RING } from './RibbonControls'
 import { STYLE_GALLERY, StyleTile, getCurrentStyleKey } from './StyleTile'
@@ -1736,6 +1736,8 @@ interface ToolbarProps {
    * took the export over (see ExportTabsDialog); otherwise the open editor is exported as before.
    */
   onExportRequest?: (format: 'word' | 'ieeeWord' | 'thesisWord' | 'pdf' | 'html' | 'print') => boolean
+  /** "Save to Google Drive" and its sync toggle in the export menu. */
+  driveActions?: ToolbarExportActions['drive']
   /**
    * Set for a document split into tabs: importing a file into it and the IEEE restructure replace
    * the whole body, so they say why they are unavailable (this message) instead of running.
@@ -1800,6 +1802,7 @@ export function TiptapToolbar({
   onOpenCaptionSettings,
   onOpenPersonalization,
   onExportRequest,
+  driveActions,
   wholeBodyActionsBlocked = null,
   onBlockedAction,
   onConvertToIeeeCopy,
@@ -3191,7 +3194,13 @@ export function TiptapToolbar({
         open={restructureOpen}
         onOpenChange={setRestructureOpen}
         onConfirm={() => {
-          if (editor) run('ieee_convert', () => convertToIeee(editor))
+          if (!editor) return
+          // One IEEE conversion of the plan's weekly allowance; at the limit the plan chooser opens instead.
+          api.usage.consume('ieee_convert')
+            .then(() => run('ieee_convert', () => convertToIeee(editor)))
+            .catch((error: { status?: number }) => {
+              if (error.status !== 402) run('ieee_convert', () => convertToIeee(editor))
+            })
         }}
       />
       {ieeePreviewHtml !== null && (
@@ -3773,6 +3782,7 @@ export function TiptapToolbar({
         disabled={!editor}
         onOpenPersonalization={onOpenPersonalization}
         exportActions={{
+          drive: driveActions,
           onWord: () => { if (onExportRequest?.('word')) return; if (editor) downloadDOCX(editor.getHTML(), documentTitle) },
           onPdf: () => {
             if (onExportRequest?.('pdf')) return

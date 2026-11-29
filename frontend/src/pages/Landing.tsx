@@ -3,7 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { LogoLockup } from '../components/Logo'
-import { Closing, Eyebrow, Faq, Features, HowItWorks } from '../components/landing/LandingSections'
+import { Closing, Eyebrow, Faq, Features, HowItWorks, Pricing } from '../components/landing/LandingSections'
 
 // The demo ships its own editor, so it loads on demand to keep first paint fast.
 const LandingDemo = lazy(() => import('../components/landing/LandingDemo'))
@@ -25,6 +25,7 @@ export default function Landing(): JSX.Element {
           <div className="flex items-center gap-1 text-sm font-medium text-slate-600">
             <a href="#demo" className="hidden rounded-md px-3 py-2 hover:bg-slate-100 hover:text-slate-900 sm:block">Try it</a>
             <a href="#how" className="hidden rounded-md px-3 py-2 hover:bg-slate-100 hover:text-slate-900 sm:block">How it works</a>
+            <a href="#pricing" className="hidden rounded-md px-3 py-2 hover:bg-slate-100 hover:text-slate-900 sm:block">Pricing</a>
             <a href="#faq" className="hidden rounded-md px-3 py-2 hover:bg-slate-100 hover:text-slate-900 md:block">FAQ</a>
             <Link to="/login" className="rounded-md px-3 py-2 hover:bg-slate-100 hover:text-slate-900">Sign in</Link>
             <Link to={primaryHref} className="ml-1 rounded-lg bg-[var(--accent-strong)] px-4 py-2 text-white shadow-sm transition hover:bg-[var(--accent-hover)]">
@@ -74,6 +75,7 @@ export default function Landing(): JSX.Element {
 
         <HowItWorks />
         <Features />
+        <Pricing />
         <Faq />
       </main>
 

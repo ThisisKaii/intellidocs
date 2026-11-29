@@ -7,6 +7,9 @@ import path from 'path'
 import { Readable } from 'stream'
 import { rm, readFile, stat } from 'fs/promises'
 import * as driveModel from '../models/driveModel'
+import * as documentModel from '../models/documentModel'
+import { documentBody } from '../models/documentTabModel'
+import { assertCanCreateDocument, assertFeature, sendPlanLimit } from '../skills/checkPlanAllowance'
 import { getImportJob, isStaleJob, listUserImportJobs } from '../models/importJobModel'
 import { DocumentRejectedError, requestDocumentConversion, requestDocumentConversionFromPath, parseDocument } from '../ai/bridge/pythonBridge'
 import { enqueueImportJob, LARGE_FILE_BYTES } from '../skills/processImportJob'
@@ -333,6 +336,7 @@ export async function exportFile(req: Request, res: Response): Promise<void> {
       return
     }
 
+    await assertCanCreateDocument(userId)
     const drive = await getDriveClient(userId)
 
     // Get file metadata for type + title
@@ -448,6 +452,7 @@ export async function exportFile(req: Request, res: Response): Promise<void> {
       await rm(tempPath, { force: true }).catch(() => undefined)
     }
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : String(error)
     res.status(500).json({ error: message })
   }
@@ -512,5 +517,34 @@ export async function listImports(req: Request, res: Response): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     res.status(500).json({ error: message })
+  }
+}
+
+/**
+ * POST /drive/save/:documentId — save a document to the user's Google Drive as a Google Doc
+ * (Basic and Pro). The first save makes the file; later saves update the same file.
+ */
+export async function saveToDrive(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = req.user?.id
+    if (!userId) {
+      res.status(401).json({ error: 'Unauthorized' })
+      return
+    }
+    await assertFeature(userId, 'driveSave', 'Saving to Google Drive')
+    if (!(await driveModel.getGoogleTokens(userId))) {
+      res.status(409).json({ error: 'Connect Google Drive first.', code: 'drive_not_connected' })
+      return
+    }
+    const document = await documentModel.getDocumentById(String(req.params.documentId), userId)
+    const title = document.title?.trim() || 'Untitled document'
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title.replace(/</g, '&lt;')}</title></head><body>${await documentBody(document)}</body></html>`
+    const saved = await driveModel.saveHtmlToDrive(userId, document.id, title, html)
+    res.status(200).json({ ...saved, savedAt: new Date().toISOString() })
+  } catch (error) {
+    if (sendPlanLimit(res, error)) return
+    const status = (error as { status?: number }).status
+    console.error('saveToDrive failed:', error instanceof Error ? error.message : error)
+    res.status(status && status < 500 ? status : 502).json({ error: error instanceof Error ? error.message : 'Could not save to Google Drive' })
   }
 }

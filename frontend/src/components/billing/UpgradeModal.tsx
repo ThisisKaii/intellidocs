@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Check, Database, Gauge, HardDrive, Loader2, ShieldCheck, Sparkles } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { api, type SubscriptionStatus } from '@/services/api'
+import { api, type Plan, type SubscriptionStatus } from '@/services/api'
 import { useAuth } from '@/hooks/useAuth'
 import { burstConfetti } from '@/lib/confetti'
+import { PLANS, priceText } from '@/lib/planFeatures'
+import { PlanCards } from './PlanCards'
 
 /** How long the simulated payment gateway "processes" before confirming. */
 const GATEWAY_DELAY_MS = 1500
-const PRICE_LABEL = '₱249 / month'
 
-const PERKS = [
-  { icon: Database, title: '350 MB storage', detail: 'Upgrade past the 25–250 MB cap for documents and pictures.' },
-  { icon: Gauge, title: 'Priority ML suggestions', detail: 'Formatting predictions served ahead of the free queue.' },
-  { icon: ShieldCheck, title: 'Extended originality checks', detail: 'Longer documents and more sources per scan.' },
-  { icon: HardDrive, title: 'Everything in your current tier', detail: 'Verified student and professor tools stay unlocked.' },
-] as const
-
-type Step = 'perks' | 'checkout' | 'processing' | 'done'
+type Step = 'choose' | 'checkout' | 'processing' | 'done'
 
 /** Format an ISO date for billing copy, e.g. "December 5, 2026". */
 export function formatBillingDate(iso: string | null): string {
@@ -24,29 +19,44 @@ export function formatBillingDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+interface UpgradeModalProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Why the dialog opened, e.g. the limit that was reached. */
+  reason?: string
+  /** Go straight to checkout for this plan. */
+  initialPlan?: 'basic' | 'pro'
+}
+
 /**
- * Mock Pro upgrade: perks, then a demo checkout (no payment details are collected or sent),
- * a simulated gateway delay, and a confetti confirmation. Updates the signed-in user's plan.
+ * Choose Basic or Pro, then a demo checkout (no payment details are collected or sent), a simulated
+ * gateway delay, and a confirmation. A paid plan lasts 30 days; buying it again adds 30 days.
  */
-export function UpgradeModal({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }): JSX.Element {
-  const { refreshRole } = useAuth()
-  const [step, setStep] = useState<Step>('perks')
+export function UpgradeModal({ open, onOpenChange, reason, initialPlan }: UpgradeModalProps): JSX.Element {
+  const { user, refreshRole } = useAuth()
+  const [step, setStep] = useState<Step>('choose')
+  const [chosen, setChosen] = useState<'basic' | 'pro'>('pro')
   const [status, setStatus] = useState<SubscriptionStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const current: Plan = user?.plan ?? 'free'
 
   useEffect(() => {
-    if (open) {
-      setStep('perks')
-      setError(null)
+    if (!open) return
+    setError(null)
+    if (initialPlan) {
+      setChosen(initialPlan)
+      setStep('checkout')
+    } else {
+      setStep('choose')
     }
-  }, [open])
+  }, [open, initialPlan])
 
   async function confirmPurchase(): Promise<void> {
     setError(null)
     setStep('processing')
     try {
       const [result] = await Promise.all([
-        api.billing.checkout(),
+        api.billing.checkout(chosen),
         new Promise((resolve) => window.setTimeout(resolve, GATEWAY_DELAY_MS)),
       ])
       setStatus(result)
@@ -59,56 +69,47 @@ export function UpgradeModal({ open, onOpenChange }: { open: boolean; onOpenChan
     }
   }
 
+  const renewing = current === chosen
+
   return (
     <Dialog open={open} onOpenChange={(next) => step !== 'processing' && onOpenChange(next)}>
-      <DialogContent hideClose={step === 'processing'} aria-busy={step === 'processing'}>
-        {step === 'perks' && (
+      <DialogContent hideClose={step === 'processing'} aria-busy={step === 'processing'} className={step === 'choose' ? 'max-w-4xl' : undefined}>
+        {step === 'choose' && (
           <>
-            <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
-              <Sparkles className="size-3" /> IntelliDocs Pro
-            </span>
-            <DialogTitle>Write without limits</DialogTitle>
-            <DialogDescription className="mt-1">Upgrade for more room and faster, deeper checks.</DialogDescription>
-            <ul className="mt-5 flex flex-col gap-3">
-              {PERKS.map(({ icon: Icon, title, detail }) => (
-                <li key={title} className="flex gap-3">
-                  <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary">
-                    <Icon className="size-4 text-primary" strokeWidth={1.75} />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-medium">{title}</span>
-                    <span className="block text-xs text-muted-foreground">{detail}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 flex items-center justify-between gap-3">
-              <span className="text-sm">
-                <span className="text-xl font-semibold tabular-nums">{PRICE_LABEL.split(' ')[0]}</span>
-                <span className="text-muted-foreground"> / month</span>
-              </span>
-              <button type="button" onClick={() => setStep('checkout')} className="btn-primary min-h-[44px] px-5 active:scale-[0.98]">
-                Continue to checkout
-              </button>
+            <DialogTitle>Choose a plan</DialogTitle>
+            <DialogDescription className="mt-1">
+              {reason ?? 'Paid plans last 30 days. Weekly limits start again every 7 days.'}
+            </DialogDescription>
+            <div className="mt-5 max-h-[65vh] overflow-y-auto pr-1">
+              <PlanCards
+                currentPlan={current}
+                onChoose={(plan) => { if (plan !== 'free') { setChosen(plan); setStep('checkout') } }}
+              />
             </div>
+            <p className="mt-4 text-center text-sm">
+              <Link to="/plans" onClick={() => onOpenChange(false)} className="text-primary hover:underline">Compare every feature</Link>
+            </p>
           </>
         )}
 
         {(step === 'checkout' || step === 'processing') && (
           <>
             <DialogTitle>Checkout</DialogTitle>
-            <DialogDescription className="mt-1">IntelliDocs Pro · {PRICE_LABEL} · cancel anytime</DialogDescription>
+            <DialogDescription className="mt-1">
+              IntelliDocs {PLANS[chosen].name} · {priceText(chosen)} for 30 days{renewing ? ' · adds 30 days to your plan' : ''}
+            </DialogDescription>
             <dl className="mt-4 flex flex-col gap-1.5 text-sm">
-              <div className="flex justify-between"><dt className="text-muted-foreground">Pro (monthly)</dt><dd className="tabular-nums">{PRICE_LABEL.split(' ')[0]}</dd></div>
-              <div className="flex justify-between border-t border-border pt-1.5 font-medium"><dt>Due today</dt><dd className="tabular-nums">{PRICE_LABEL.split(' ')[0]}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">{PLANS[chosen].name} (30 days)</dt><dd className="tabular-nums">{priceText(chosen)}</dd></div>
+              <div className="flex justify-between border-t border-border pt-1.5 font-medium"><dt>Due today</dt><dd className="tabular-nums">{priceText(chosen)}</dd></div>
             </dl>
+            <p className="mt-3 text-xs text-muted-foreground">Demo checkout: no payment details are asked for and nothing is charged. The plan does not renew on its own.</p>
             {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
             <div className="mt-6 flex justify-end gap-2">
-              <button type="button" onClick={() => setStep('perks')} disabled={step === 'processing'} className="min-h-[44px] rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-secondary disabled:opacity-50">
+              <button type="button" onClick={() => setStep('choose')} disabled={step === 'processing'} className="min-h-[44px] rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-secondary disabled:opacity-50">
                 Back
               </button>
               <button type="button" onClick={() => { void confirmPurchase() }} disabled={step === 'processing'} className="btn-primary inline-flex min-h-[44px] items-center gap-2 px-5 active:scale-[0.98]">
-                {step === 'processing' ? (<><Loader2 className="size-4 animate-spin" /> Processing payment…</>) : 'Confirm and subscribe'}
+                {step === 'processing' ? (<><Loader2 className="size-4 animate-spin" /> Processing payment…</>) : renewing ? 'Confirm and renew' : 'Confirm and subscribe'}
               </button>
             </div>
           </>
@@ -119,9 +120,9 @@ export function UpgradeModal({ open, onOpenChange }: { open: boolean; onOpenChan
             <span className="inline-flex size-12 items-center justify-center rounded-full bg-green-500/15">
               <Check className="size-6 text-green-600" strokeWidth={2.5} />
             </span>
-            <DialogTitle className="mt-4">You're on Pro</DialogTitle>
+            <DialogTitle className="mt-4">You're on {PLANS[status?.plan ?? chosen].name}</DialogTitle>
             <DialogDescription className="mt-1">
-              350 MB storage is active. Next billing date: {formatBillingDate(status?.renewsAt ?? null)}.
+              Your plan runs until {formatBillingDate(status?.expiresAt ?? null)}, then returns to Free unless you renew it.
             </DialogDescription>
             <button type="button" onClick={() => onOpenChange(false)} className="btn-primary mt-6 min-h-[44px] px-6 active:scale-[0.98]">
               Start writing

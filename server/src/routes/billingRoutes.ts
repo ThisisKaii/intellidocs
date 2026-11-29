@@ -4,12 +4,12 @@ import { authArcjet } from '../middleware/arcjet'
 import { validateBody } from '../middleware/validate'
 import { checkoutSchema } from '../../schemas/billingSchemas'
 
-/** Mock Pro subscription (demo SaaS flow). Mounted behind authMiddleware. */
+/** Mock Basic/Pro subscription (demo SaaS flow) and plan usage. Mounted behind authMiddleware. */
 const router = Router()
 
 router.get('/', billingController.getBilling)
 router.post('/checkout', authArcjet, validateBody(checkoutSchema), billingController.checkout)
 router.post('/cancel', authArcjet, billingController.cancel)
-router.post('/resume', authArcjet, billingController.resume)
+router.get('/usage', billingController.getUsage)
 
 export default router

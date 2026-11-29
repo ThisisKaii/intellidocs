@@ -10,6 +10,9 @@ import { runWebOriginalityCheck } from '../skills/runWebOriginalityCheck'
 import { allowAttempt } from '../utils/attemptLimit'
 import { reviewOriginalityWithCouncil } from '../skills/reviewOriginalityWithCouncil'
 import { consumeAIQuota } from '../models/aiQuotaModel'
+import { consumeWeekly, getPlanContext, sendPlanLimit } from '../skills/checkPlanAllowance'
+import type { WebOriginalityResult } from '../skills/runWebOriginalityCheck'
+import type { WebCheckJobPublic } from '../models/webCheckJobModel'
 import { sliceDocumentContent } from '../utils/webText'
 import type { WebCheckPayload } from '../../schemas/plagiarismSchemas'
 import { documentBody } from '../models/documentTabModel'
@@ -120,6 +123,22 @@ export async function selfCheck(req: AuthenticatedRequest, res: Response): Promi
 /** Online checks one person may run per hour; each one uses a few searches from a limited free allowance. */
 const WEB_CHECKS_PER_HOUR = 10
 
+/**
+ * The online check as the user's plan shows it: Pro sees the matched sources and passages, the
+ * other plans see the score only.
+ */
+function reportForPlan(result: WebOriginalityResult, fullReport: boolean): WebOriginalityResult & { report_locked?: boolean } {
+  if (fullReport) return result
+  return { ...result, passages: [], sources: [], report_locked: true }
+}
+
+/** A web-check job with its result shown the way the user's plan allows. */
+async function jobForPlan(userId: string, job: WebCheckJobPublic): Promise<WebCheckJobPublic> {
+  if (!job.result) return job
+  const { features } = await getPlanContext(userId)
+  return { ...job, result: reportForPlan(job.result, features.originalityFullReport) }
+}
+
 /** Compare the document with the web and scholarly sources; nothing is stored. Supports optional targeted scope (chapter or page range). */
 export async function webCheck(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
@@ -136,11 +155,14 @@ export async function webCheck(req: AuthenticatedRequest, res: Response): Promis
       res.status(429).json({ error: `You can run ${WEB_CHECKS_PER_HOUR} online checks per hour. Try again later.` })
       return
     }
+    await consumeWeekly(userId, 'web_check')
 
     const contentToCheck = sliceDocumentContent(await documentBody(document), { scope, chapterTitle, pageStart, pageEnd })
 
-    res.json(await runWebOriginalityCheck({ documentHtml: contentToCheck }))
+    const { features } = await getPlanContext(userId)
+    res.json(reportForPlan(await runWebOriginalityCheck({ documentHtml: contentToCheck }), features.originalityFullReport))
   } catch (err) {
+    if (sendPlanLimit(res, err)) return
     const message = err instanceof Error ? err.message : 'Failed to check originality online'
     res.status(errorStatus(err)).json({ error: message })
   }
@@ -165,6 +187,7 @@ export async function startWebCheck(req: AuthenticatedRequest, res: Response): P
       res.status(429).json({ error: `You can run ${WEB_CHECKS_PER_HOUR} online checks per hour. Try again later.` })
       return
     }
+    await consumeWeekly(userId, 'web_check')
 
     const contentToCheck = sliceDocumentContent(await documentBody(document), { scope, chapterTitle, pageStart, pageEnd })
     const scopeLabel = webCheckJobModel.formatWebCheckScopeLabel({ scope, chapterTitle, pageStart, pageEnd })
@@ -181,6 +204,7 @@ export async function startWebCheck(req: AuthenticatedRequest, res: Response): P
 
     res.status(202).json(job)
   } catch (err) {
+    if (sendPlanLimit(res, err)) return
     const message = err instanceof Error ? err.message : 'Failed to check originality online'
     res.status(errorStatus(err)).json({ error: message })
   }
@@ -201,7 +225,7 @@ export async function getWebCheckJob(req: AuthenticatedRequest, res: Response): 
       res.status(404).json({ error: 'Originality check job not found' })
       return
     }
-    res.json(job)
+    res.json(await jobForPlan(userId, job))
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load originality check'
     res.status(errorStatus(err)).json({ error: message })
@@ -220,7 +244,7 @@ export async function getLatestDocumentWebCheck(req: AuthenticatedRequest, res: 
     const documentId = String(req.params.documentId ?? '')
     await documentModel.getDocumentById(documentId, userId)
     const job = webCheckJobModel.getLatestWebCheckJobForDocument(userId, documentId)
-    res.json({ job })
+    res.json({ job: job ? await jobForPlan(userId, job) : null })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to load originality check'
     res.status(errorStatus(err)).json({ error: message })
@@ -241,6 +265,7 @@ export async function selfCheckReview(req: AuthenticatedRequest, res: Response):
       res.status(429).json({ error: 'AI review limit reached. Try again in a minute.' })
       return
     }
+    await consumeWeekly(userId, 'ai_generation')
 
     const { documentId } = req.body as { documentId: string }
     const document = await documentModel.getDocumentById(documentId, userId)
@@ -256,6 +281,7 @@ export async function selfCheckReview(req: AuthenticatedRequest, res: Response):
     })
     res.json(result)
   } catch (err) {
+    if (sendPlanLimit(res, err)) return
     const message = err instanceof Error ? err.message : 'Failed to review originality'
     res.status(errorStatus(err)).json({ error: message })
   }

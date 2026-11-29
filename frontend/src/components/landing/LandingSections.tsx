@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PlanCards } from '@/components/billing/PlanCards'
 import { professorFeaturesEnabled } from '@/lib/features'
 import { Link } from 'react-router-dom'
 import { BookOpenCheck, ChevronDown, FileUp, GraduationCap, Layers, ListChecks, PenLine, ShieldCheck, Sparkles, SpellCheck } from 'lucide-react'
@@ -92,6 +93,21 @@ export function Features(): JSX.Element {
             </article>
           ))}
         </div>
+      </div>
+    </section>
+  )
+}
+
+/** Free, Basic and Pro, with a link to the full comparison. */
+export function Pricing(): JSX.Element {
+  return (
+    <section id="pricing" className="border-t border-slate-200 bg-white px-6 py-20 md:py-28">
+      <div className="mx-auto max-w-6xl">
+        <SectionHeading eyebrow="Pricing" title="Start free. Upgrade when you need more" intro="Paid plans last 30 days and never renew on their own. Weekly limits start again every 7 days." />
+        <PlanCards />
+        <p className="mt-6 text-center text-sm">
+          <Link to="/plans" className="font-semibold text-[var(--accent-strong)] hover:underline">Compare every feature</Link>
+        </p>
       </div>
     </section>
   )

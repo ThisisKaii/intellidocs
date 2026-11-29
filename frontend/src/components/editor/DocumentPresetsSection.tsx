@@ -47,6 +47,16 @@ function announceChange(): void {
   window.dispatchEvent(new Event(USER_PRESETS_CHANGED))
 }
 
+/** Share a preset: one of the plan's weekly shares, then the file (a 402 opens the plan chooser). */
+async function sharePreset(preset: UserPreset): Promise<void> {
+  try {
+    await api.usage.consume('preset_share')
+  } catch (error) {
+    if ((error as { status?: number }).status === 402) return
+  }
+  downloadPreset(preset)
+}
+
 /** Save a preset as a .idocpreset file the user can send to others. */
 function downloadPreset(preset: UserPreset): void {
   if (!preset.blueprint) return
@@ -164,7 +174,7 @@ export default function DocumentPresetsSection(): JSX.Element {
               <span style={{ fontSize: '0.6875rem', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
                 {preset.blueprint?.baseFontSize} · {preset.blueprint?.fontFamily.split(',')[0].replace(/['"]/g, '')}
               </span>
-              <button type="button" onClick={() => downloadPreset(preset)} aria-label={`Save ${preset.name} as a file to share`} title="Save as a file to share" style={iconButtonStyle}>
+              <button type="button" onClick={() => { void sharePreset(preset) }} aria-label={`Save ${preset.name} as a file to share`} title="Save as a file to share" style={iconButtonStyle}>
                 <Download style={{ width: '13px', height: '13px' }} />
               </button>
               <button type="button" onClick={() => void remove(preset)} aria-label={`Delete ${preset.name}`} title="Delete" style={iconButtonStyle}>

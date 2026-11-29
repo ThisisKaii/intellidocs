@@ -17,7 +17,8 @@ export function UserMenu(): JSX.Element {
   const { user, logout } = useAuth()
   const [open, setOpen] = useState<boolean>(false)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
-  const isPro = user?.plan === 'pro'
+  // Any paid plan (Basic or Pro) manages its plan from Settings.
+  const isPro = user?.plan === 'pro' || user?.plan === 'basic'
   const menuRef = useRef<HTMLDivElement>(null)
   /** Tracks the current animation key so re-opening replays the animation. */
   const [animKey, setAnimKey] = useState(0)
@@ -57,7 +58,7 @@ export function UserMenu(): JSX.Element {
         className="relative inline-flex items-center justify-center w-10 h-10 rounded-full bg-transparent text-muted-foreground border-none cursor-pointer transition-colors hover:bg-foreground/5"
       >
         <UserAvatar src={user?.avatarUrl} name={user?.displayName || user?.email || 'User'} size={28} />
-        {isPro && <PlanBadge plan="pro" className="absolute -bottom-1 -right-1 scale-75" />}
+        {isPro && <PlanBadge plan={user?.plan} className="absolute -bottom-1 -right-1 scale-75" />}
       </button>
 
       {open && (
@@ -70,8 +71,7 @@ export function UserMenu(): JSX.Element {
             role="menuitem"
             onClick={() => {
               setOpen(false)
-              if (isPro) navigate('/settings?section=billing')
-              else setUpgradeOpen(true)
+              navigate(isPro ? '/settings?section=billing' : '/plans')
             }}
             className="flex items-center gap-2.5 w-full px-4 py-3 text-sm text-foreground bg-transparent border-none cursor-pointer text-left transition-colors hover:bg-foreground/5"
             style={{ fontFamily: 'inherit' }}
@@ -81,7 +81,7 @@ export function UserMenu(): JSX.Element {
             ) : (
               <Sparkles className="size-4 text-primary" strokeWidth={1.75} />
             )}
-            <span className="flex-1">{isPro ? 'Manage subscription' : 'Upgrade to Pro'}</span>
+            <span className="flex-1">{isPro ? 'Manage plan' : 'Plans and pricing'}</span>
             <PlanBadge plan={user?.plan} />
           </button>
 

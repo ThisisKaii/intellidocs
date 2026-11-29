@@ -2,6 +2,7 @@ import { Request, Response } from 'express'
 import { aiClient } from '../ai/aiClient'
 import { buildAIChatSystemPrompt } from '../ai/prompts/systemPrompts'
 import { consumeAIQuota } from '../models/aiQuotaModel'
+import { consumeWeekly, sendPlanLimit } from '../skills/checkPlanAllowance'
 import { buildChatContext } from '../skills/buildChatContext'
 import { hasStyleChange, looksLikeQuestion, parseFormattingIntent, describePosition, describeTargetCategory, type BlockCategory, type StyleChange, type TargetCategory, type TargetMode } from '../skills/parseFormattingIntent'
 import { buildFormattingReply, buildMultiFormattingReply, summarizeFormattingChange } from '../skills/buildFormattingReply'
@@ -588,9 +589,18 @@ export async function chatWithAI(req: Request, res: Response): Promise<void> {
     // captions, learned habits) answer for free.
     const chargeQuota = async (): Promise<boolean> => {
       const quota = await consumeAIQuota(userId, 'chat')
-      if (quota.allowed) return true
-      sendQuotaExceeded(res, quota)
-      return false
+      if (!quota.allowed) {
+        sendQuotaExceeded(res, quota)
+        return false
+      }
+      // Each answer from an AI model is one generation of the plan's weekly allowance.
+      try {
+        await consumeWeekly(userId, 'ai_generation')
+      } catch (error) {
+        if (sendPlanLimit(res, error)) return false
+        throw error
+      }
+      return true
     }
 
     // "Auto caption": the editor finds what has no caption and shows it as a preview card.

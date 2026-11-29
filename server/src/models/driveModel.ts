@@ -4,6 +4,7 @@ import 'dotenv/config'
 import { OAuth2Client } from 'googleapis-common'
 import { drive, type drive_v3 } from 'googleapis/build/src/apis/drive'
 import { createClient } from '@supabase/supabase-js'
+import { getRedisClient } from '../utils/redisClient'
 
 const supabase = createClient(
   process.env.SUPABASE_URL!,
@@ -156,4 +157,51 @@ export async function getFreshAccessToken(userId: string): Promise<string> {
   const { token } = await buildClientFromTokens(userId, tokens).getAccessToken()
   if (!token) throw new Error('Google did not return an access token. Please reconnect Google Drive.')
   return token
+}
+
+/** Where the Drive copy of an IntelliDocs document is remembered (no expiry). */
+function savedFileKey(userId: string, documentId: string): string {
+  return `drive:saved:${userId}:${documentId}`
+}
+
+/** The Drive file a document was last saved to, or null. */
+export async function getSavedDriveFileId(userId: string, documentId: string): Promise<string | null> {
+  return (await getRedisClient()).get(savedFileKey(userId, documentId))
+}
+
+/** Remember the Drive file a document was saved to, so the next save updates it. */
+export async function setSavedDriveFileId(userId: string, documentId: string, fileId: string): Promise<void> {
+  await (await getRedisClient()).set(savedFileKey(userId, documentId), fileId)
+}
+
+/**
+ * Save HTML to the user's Drive as a Google Doc: a new file the first time, the same file after.
+ * Returns the file id and its web link. A copy the user deleted from Drive is made again.
+ */
+export async function saveHtmlToDrive(
+  userId: string,
+  documentId: string,
+  title: string,
+  html: string,
+): Promise<{ fileId: string; webViewLink: string | null; created: boolean }> {
+  const client = await getDriveClient(userId)
+  const media = { mimeType: 'text/html', body: html }
+  const known = await getSavedDriveFileId(userId, documentId)
+  if (known) {
+    try {
+      const updated = await client.files.update({ fileId: known, requestBody: { name: title }, media, fields: 'id, webViewLink, trashed' })
+      if (!updated.data.trashed) return { fileId: known, webViewLink: updated.data.webViewLink ?? null, created: false }
+    } catch {
+      // Deleted or no longer reachable: make a new copy below.
+    }
+  }
+  const createdFile = await client.files.create({
+    requestBody: { name: title, mimeType: 'application/vnd.google-apps.document' },
+    media,
+    fields: 'id, webViewLink',
+  })
+  const fileId = createdFile.data.id
+  if (!fileId) throw new Error('Google Drive did not return the new file')
+  await setSavedDriveFileId(userId, documentId, fileId)
+  return { fileId, webViewLink: createdFile.data.webViewLink ?? null, created: true }
 }

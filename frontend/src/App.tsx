@@ -16,6 +16,8 @@ import ProfessorDashboard from './pages/ProfessorDashboard'
 import AuthCallback from './pages/AuthCallback'
 import DriveCallback from './pages/DriveCallback'
 import Privacy from './pages/Privacy'
+import Plans from './pages/Plans'
+import { PlanLimitHost } from './components/billing/PlanLimitHost'
 import DevEditorHarness from './pages/DevEditorHarness'
 import DevReviews from './pages/DevReviews'
 import './App.css'
@@ -31,6 +33,7 @@ function App() {
           <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/drive-callback" element={<DriveCallback />} />
           <Route path="/privacy" element={<Privacy />} />
+          <Route path="/plans" element={<Plans />} />
           {import.meta.env.DEV && (
             <Route path="/dev/editor-harness" element={<DevEditorHarness />} />
           )}
@@ -106,6 +109,7 @@ function App() {
             }
           />
         </Routes>
+        <PlanLimitHost />
         </ImportProvider>
       </BrowserRouter>
     </AuthProvider>

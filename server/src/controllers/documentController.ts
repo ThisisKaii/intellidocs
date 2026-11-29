@@ -1,4 +1,5 @@
 import { Request, Response } from 'express'
+import { assertCanCreateDocument, getPlanContext, sendPlanLimit } from '../skills/checkPlanAllowance'
 import * as documentModel from '../models/documentModel'
 import * as documentTabModel from '../models/documentTabModel'
 import { hasTabBreaks } from '../utils/documentTabs'
@@ -51,7 +52,10 @@ export async function getDocumentVersions(req: Request, res: Response): Promise<
     }
     // A tabbed document's history is read one tab at a time (?tab=<tab id>).
     const tab = typeof req.query.tab === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.tab) ? req.query.tab : undefined
-    const versions = await documentModel.getDocumentVersions(id, userId, tab)
+    // Free and Basic keep 30 and 90 days of history; Pro keeps all of it.
+    const { limits } = await getPlanContext(userId)
+    const since = limits.historyDays === null ? undefined : new Date(Date.now() - limits.historyDays * 24 * 60 * 60 * 1000).toISOString()
+    const versions = await documentModel.getDocumentVersions(id, userId, tab, since)
     res.json(versions)
   } catch (error) {
     const status = (error as Error & { status?: number }).status
@@ -266,9 +270,11 @@ export async function createDocument(req: Request, res: Response): Promise<void>
       return
     }
 
+    await assertCanCreateDocument(userId)
     const document = await documentModel.createDocument(userId, body)
     res.status(201).json(document)
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     if ((error as { status?: number }).status === 413) {
       res.status(413).json({ error: (error as Error).message, code: 'storage_quota_exceeded' })
       return
@@ -356,6 +362,8 @@ export async function importDocument(req: Request, res: Response): Promise<void>
       return
     }
 
+    await assertCanCreateDocument(userId)
+
     // The editor's in-document import needs the document back in this response.
     if (req.query.sync === '1') {
       // The editor's Cancel drops the request: a document made after that is nobody's to open.
@@ -377,6 +385,7 @@ export async function importDocument(req: Request, res: Response): Promise<void>
     const job = await enqueueLocalImport(userId, file)
     res.status(202).json({ jobId: job.id, state: job.state, fileName: job.fileName })
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : 'Import failed'
     if ((error as { status?: number }).status === 400) {
       res.status(400).json({ error: message })

@@ -117,6 +117,18 @@ export interface PdfExportOptions {
   margins?: MarginValues
   orientation?: PageOrientation
   presetCss?: string
+  /** Print "Made with IntelliDocs" in the bottom margin of every page (Free and Basic plans). */
+  brandFooter?: boolean
+}
+
+/** True when the signed-in user's plan prints PDFs without the IntelliDocs footer (Pro). */
+export function planHasCleanPdf(): boolean {
+  try {
+    const stored = JSON.parse(localStorage.getItem('authUser') ?? 'null') as { plan?: string } | null
+    return stored?.plan === 'pro'
+  } catch {
+    return false
+  }
 }
 
 const DEFAULT_PDF_MARGINS: MarginValues = { top: 1, bottom: 1, left: 1, right: 1 }
@@ -248,6 +260,13 @@ export function buildDocumentPdfHtml(
     visibility: hidden;
   }
   .intellidocs-print-doc .rm-pages-wrapper { display: none !important; }
+  .intellidocs-brand-footer {
+    text-align: center;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 7.5pt;
+    color: #888;
+    padding-top: ${(margins.bottom / 2).toFixed(2)}in;
+  }
   .intellidocs-print-doc .doc-guide,
   .intellidocs-print-doc [data-blueprint-guide] {
     border: none !important;
@@ -259,7 +278,7 @@ export function buildDocumentPdfHtml(
 <body>
   <table class="intellidocs-print-sheet">
     <thead><tr><td style="height: ${margins.top}in;"></td></tr></thead>
-    <tfoot><tr><td style="height: ${margins.bottom}in;"></td></tr></tfoot>
+    <tfoot><tr><td style="height: ${margins.bottom}in;">${options.brandFooter ? '<div class="intellidocs-brand-footer">Made with IntelliDocs</div>' : ''}</td></tr></tfoot>
     <tbody><tr><td>
       <div class="intellidocs-print-doc">${bodyHtml}</div>
     </td></tr></tbody>
@@ -355,7 +374,8 @@ function printHtmlViaHiddenIframe(fullHtml: string): void {
 
 /** Export the current document via the browser Save-as-PDF dialog without opening a new tab. */
 export function exportDocumentPdf(html: string, title: string, options: PdfExportOptions = {}): void {
-  printHtmlViaHiddenIframe(buildDocumentPdfHtml(html, title, options))
+  // Free and Basic exports carry a small "Made with IntelliDocs" line; Pro exports are clean.
+  printHtmlViaHiddenIframe(buildDocumentPdfHtml(html, title, { brandFooter: !planHasCleanPdf(), ...options }))
 }
 
 /** One-click PDF export: opens the Save-as-PDF dialog in a hidden iframe (no new tab). */

@@ -98,7 +98,7 @@ describe('getOwnRoleStatus', () => {
   })
 
   it('reports an active Pro plan from the plan columns', async () => {
-    givenProfileRow({ verification_status: 'approved', roles: { role_name: 'student' }, plan: 'pro', plan_canceled_at: null })
+    givenProfileRow({ verification_status: 'approved', roles: { role_name: 'student' }, plan: 'pro', plan_canceled_at: null, plan_renews_at: '2999-01-01T00:00:00Z' })
 
     await expect(getOwnRoleStatus('user-1')).resolves.toMatchObject({ role: 'student', plan: 'pro' })
   })

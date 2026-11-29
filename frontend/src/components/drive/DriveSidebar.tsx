@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { PLANS } from '@/lib/planFeatures'
 import { professorFeaturesEnabled } from '@/lib/features'
 import {
   Sparkles,
@@ -68,11 +70,6 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   return `${Math.max(0, Math.round(bytes / 1024))} KB`
-}
-
-/** Capitalize the first letter of a word, e.g. 'student' → 'Student'. */
-function capitalize(word: string): string {
-  return word.charAt(0).toUpperCase() + word.slice(1)
 }
 
 const MAIN_NAV_ITEMS: SidebarItem[] = [
@@ -322,7 +319,7 @@ function DriveSidebar({
           </p>
         )}
         <div className="flex items-center justify-between mt-2 text-xs">
-          <span className="font-semibold text-primary">{storage ? (storage.plan === 'pro' ? 'Pro' : storage.role === 'user' ? 'Basic Tier' : `${capitalize(storage.role)} Tier`) : '—'}</span>
+          <Link to="/plans" className="font-semibold text-primary hover:underline">{storage ? `${PLANS[storage.plan ?? 'free'].name} plan${storage.role === 'student' ? ' · Student' : ''}` : '—'}</Link>
           <span className="text-muted-foreground">UCLM Capstone</span>
         </div>
         {storage && storage.plan !== 'pro' && (
@@ -332,7 +329,7 @@ function DriveSidebar({
             className="inline-flex items-center gap-1.5 mt-2.5 p-0 text-xs font-semibold text-primary bg-transparent border-none cursor-pointer hover:underline"
             style={{ fontFamily: 'inherit' }}
           >
-            <Sparkles className="size-3.5" /> Upgrade storage
+            <Sparkles className="size-3.5" /> Upgrade plan
           </button>
         )}
       </div>

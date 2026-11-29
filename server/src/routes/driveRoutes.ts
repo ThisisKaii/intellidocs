@@ -37,5 +37,8 @@ router.get('/imports/:jobId', authMiddleware, driveController.getImportStatus)
 /** List the caller's recent import jobs so a reloaded client can re-attach (authenticated). */
 router.get('/imports', authMiddleware, driveController.listImports)
 
+/** Save an IntelliDocs document to Drive as a Google Doc (Basic and Pro). */
+router.post('/save/:documentId', authMiddleware, driveController.saveToDrive)
+
 export default router
 

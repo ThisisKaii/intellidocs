@@ -5,8 +5,8 @@
 export type RoleName = 'user' | 'student' | 'professor' | 'admin'
 export type VerificationStatus = 'pending' | 'approved' | 'rejected'
 
-/** Mock subscription plan (migration 040). */
-export type Plan = 'free' | 'pro'
+/** Subscription plan (migrations 040 and 056); paid plans are a mock checkout. */
+export type Plan = 'free' | 'basic' | 'pro'
 
 /** Document genre that partitions behavior learning (migration 038). */
 export type DocumentGenre = 'ieee' | 'thesis' | 'memo' | 'general'
@@ -18,15 +18,16 @@ export type GenreSource = 'auto' | 'manual'
 export interface SubscriptionStatus {
   plan: Plan
   startedAt: string | null
-  /** Next billing date, or the date Pro ends when the subscription is cancelled. */
-  renewsAt: string | null
-  canceledAt: string | null
+  /** When the paid plan ends and the account returns to Free (null on Free). */
+  expiresAt: string | null
+  /** Whole days left on the paid plan (0 on Free). */
+  daysLeft: number
 }
 
 /** Signed-in user's own storage usage versus their account quota. */
 export interface StorageSummary {
   usedBytes: number
-  /** Quota in bytes (Pro raises user/student/professor accounts to 350 MB; null if uncapped). */
+  /** Quota in bytes: the larger of the plan's and the role's allowance (null if uncapped). */
   quotaBytes: number | null
   role: RoleName
   plan: Plan

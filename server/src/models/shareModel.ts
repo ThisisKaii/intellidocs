@@ -140,7 +140,13 @@ export interface CodeJoinResult {
  * The code must belong to a live (not trashed, not expired) link of someone else's document. A user
  * who already has access keeps it, upgraded if the code grants more.
  */
-export async function joinByShareCode(userId: string, code: string, now: number = Date.now()): Promise<CodeJoinResult> {
+export async function joinByShareCode(
+  userId: string,
+  code: string,
+  now: number = Date.now(),
+  /** Called before a new collaborator is added, with the owner and document; throws to refuse. */
+  beforeAdd?: (ownerId: string, documentId: string) => Promise<void>,
+): Promise<CodeJoinResult> {
   const { data: doc, error } = await supabase
     .from('documents')
     .select('id, user_id, title, is_deleted, share_token, share_permission, share_expires_at')
@@ -168,6 +174,7 @@ export async function joinByShareCode(userId: string, code: string, now: number 
     if (permission !== current.permission) await updateSharePermission(current.share_id, permission)
     return { documentId: doc.id, title: doc.title, permission, alreadyShared: true }
   }
+  if (beforeAdd) await beforeAdd(doc.user_id as string, doc.id as string)
   await createShare(doc.id, doc.user_id, userId, null, granted)
   return { documentId: doc.id, title: doc.title, permission: granted, alreadyShared: false }
 }

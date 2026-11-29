@@ -5,6 +5,7 @@
 
 import type { JSONContent } from '@tiptap/core'
 import { getDeviceToken } from '@/lib/deviceToken'
+import type { WeeklyKind } from '@/lib/planFeatures'
 import type { PageLayoutData } from '@/lib/pageLayout'
 import type { GenreSignals } from '@/lib/genreSignals'
 import { supabase } from '../lib/supabase'
@@ -40,16 +41,40 @@ interface User {
   plan?: Plan
 }
 
-/** Mock subscription plan (migration 040). */
-export type Plan = 'free' | 'pro'
+/** Subscription plan; paid plans are a mock checkout and last 30 days. */
+export type Plan = 'free' | 'basic' | 'pro'
 
 /** The signed-in user's mock subscription. */
 export interface SubscriptionStatus {
   plan: Plan
   startedAt: string | null
-  /** Next billing date, or the date Pro ends once cancelled. */
-  renewsAt: string | null
-  canceledAt: string | null
+  /** When the paid plan ends and the account returns to Free (null on Free). */
+  expiresAt: string | null
+  daysLeft: number
+}
+
+/** The plan, its limits and this week's usage (GET /billing/usage). */
+export interface UsageSummary {
+  plan: Plan
+  expiresAt: string | null
+  daysLeft: number
+  weekStartsAt: string
+  resetsAt: string
+  weekly: Array<{ kind: WeeklyKind; used: number; limit: number | null }>
+  documents: { used: number; limit: number | null }
+  presets: { used: number; limit: number | null }
+  limits: { documents: number | null; collaboratorsPerDocument: number | null; historyDays: number | null; savedPresets: number | null; storageMb: number; namedSnapshotsPerDocument: number | null }
+  features: { snapshotInsert: boolean; driveSave: boolean; originalityFullReport: boolean; pdfWithoutFooter: boolean; originalityReportPdf: boolean }
+}
+
+/** A plan limit the server refused an action over (402), as the upgrade prompt shows it. */
+export interface PlanLimitDetail {
+  message: string
+  code: 'plan_limit_reached' | 'plan_feature_locked'
+  kind: string
+  limit: number | null
+  plan: Plan
+  resetsAt?: string
 }
 
 export type PageNumberFormat = 'none' | 'number' | 'roman' | 'manuscript'
@@ -1019,6 +1044,8 @@ export interface WebOriginalityResult {
   queries: number
   truncated: boolean
   note?: string
+  /** True when the plan shows the score only (the full report with sources is a Pro feature). */
+  report_locked?: boolean
 }
 
 /** One judge's answer on a passage, so the student sees which model said what. */
@@ -1260,6 +1287,22 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
       throw err
     }
 
+    // Over a plan limit: the app-wide upgrade prompt explains it and offers the plans.
+    if (response.status === 402) {
+      let detail: PlanLimitDetail = { message: errorMessage, code: 'plan_limit_reached', kind: 'unknown', limit: null, plan: 'free' }
+      try {
+        const parsed = JSON.parse(rawBody) as Partial<PlanLimitDetail> & { error?: string }
+        detail = { ...detail, ...parsed, message: parsed.error ?? errorMessage }
+      } catch {
+        /* keep the defaults */
+      }
+      window.dispatchEvent(new CustomEvent<PlanLimitDetail>('plan:limit', { detail }))
+      const err = new Error(errorMessage) as Error & { status?: number; planLimit?: PlanLimitDetail }
+      err.status = 402
+      err.planLimit = detail
+      throw err
+    }
+
     if (response.status === 403) {
       window.dispatchEvent(new CustomEvent('auth:forbidden', { detail: { status: 403, message: errorMessage } }))
     }
@@ -1300,14 +1343,27 @@ export const api = {
   /** Mock Pro subscription (demo flow: no payment details are ever sent). */
   billing: {
     get: async (): Promise<SubscriptionStatus> => fetchAPI<SubscriptionStatus>('billing'),
-    checkout: async (): Promise<SubscriptionStatus> =>
+    checkout: async (plan: 'basic' | 'pro'): Promise<SubscriptionStatus> =>
       fetchAPI<SubscriptionStatus>('billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan: 'pro' }),
+        body: JSON.stringify({ plan }),
       }),
     cancel: async (): Promise<SubscriptionStatus> => fetchAPI<SubscriptionStatus>('billing/cancel', { method: 'POST' }),
-    resume: async (): Promise<SubscriptionStatus> => fetchAPI<SubscriptionStatus>('billing/resume', { method: 'POST' }),
+    usage: async (): Promise<UsageSummary> => fetchAPI<UsageSummary>('billing/usage'),
+  },
+
+  /**
+   * Weekly allowances spent by editor-side actions. Resolves with the new usage, or rejects with
+   * status 402 (and the app-wide upgrade prompt opens) when the plan's limit would be passed.
+   */
+  usage: {
+    consume: async (kind: 'suggestion_applied' | 'ieee_convert' | 'preset_share', count = 1): Promise<UsageSummary> =>
+      fetchAPI<UsageSummary>(`usage/${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ count }),
+      }),
   },
 
   auth: {
@@ -2117,6 +2173,9 @@ export const api = {
   },
 
   drive: {
+    /** Save a document to Google Drive as a Google Doc (Basic and Pro); later saves update the same file. */
+    saveDocument: async (documentId: string): Promise<{ fileId: string; webViewLink: string | null; created: boolean; savedAt: string }> =>
+      fetchAPI(`drive/save/${documentId}`, { method: 'POST' }),
     /** Drive consent URL; `loginHint` opens Google on that account instead of an account chooser. */
     getAuthUrl: async (loginHint?: string): Promise<{ url: string }> => {
       const query = loginHint ? `?${new URLSearchParams({ loginHint }).toString()}` : ''

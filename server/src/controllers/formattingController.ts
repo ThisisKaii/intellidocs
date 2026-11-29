@@ -13,6 +13,7 @@ import { predictFormat } from '../skills/predictFormat'
 import { matchLearnedFormat } from '../skills/matchLearnedFormat'
 import type { DocumentGenre, LearnedFormatMatch } from '../types/index'
 import { consumeAIQuota } from '../models/aiQuotaModel'
+import { assertCanSavePreset, consumeWeekly, sendPlanLimit } from '../skills/checkPlanAllowance'
 import { GENRE_BASE_PRESET_KEY } from '../utils/documentGenre'
 import { canUsePreset, PRESET_LOCKED_CODE } from '../skills/canUsePreset'
 import { getOwnRoleStatus } from '../models/userModel'
@@ -70,6 +71,7 @@ export async function createUserPreset(req: Request, res: Response): Promise<voi
   try {
     const userId = getUserId(req, res)
     if (!userId) return
+    await assertCanSavePreset(userId)
 
     const body = req.body as CreateUserPresetRequest & { documentId?: string }
     // Saved from a document the user restyled: the version takes that document's look. Without
@@ -98,6 +100,7 @@ export async function createUserPreset(req: Request, res: Response): Promise<voi
     })
     res.status(201).json(preset)
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : 'Failed to save custom preset'
     res.status(400).json({ error: message })
   }
@@ -128,6 +131,7 @@ export async function createUserPresetFromFile(req: Request, res: Response): Pro
   try {
     const userId = getUserId(req, res)
     if (!userId) return
+    await assertCanSavePreset(userId)
     if (!req.file) {
       res.status(400).json({ error: 'Choose a .docx or .pdf file to make the preset from.' })
       return
@@ -143,6 +147,7 @@ export async function createUserPresetFromFile(req: Request, res: Response): Pro
     })
     res.status(201).json(preset)
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : 'Failed to make a preset from the file'
     res.status(statusOf(error, 500)).json({ error: message })
   }
@@ -153,6 +158,8 @@ export async function importUserPreset(req: Request, res: Response): Promise<voi
   try {
     const userId = getUserId(req, res)
     if (!userId) return
+    await assertCanSavePreset(userId)
+    await consumeWeekly(userId, 'preset_import')
     const body = req.body as ImportUserPresetInput
     const preset = await formattingModel.createBlueprintPreset(userId, {
       name: body.name,
@@ -162,6 +169,7 @@ export async function importUserPreset(req: Request, res: Response): Promise<voi
     })
     res.status(201).json(preset)
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const message = error instanceof Error ? error.message : 'Failed to import the preset'
     res.status(statusOf(error, 400)).json({ error: message })
   }
