@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { api } from '../services/api'
 import { needsMfaChallenge } from '../lib/mfa'
 import { clearGoogleLinking, isGoogleLinking, readCallbackError } from '../lib/googleLink'
+import { LoginCodeChallenge } from '../components/LoginCodeChallenge'
 import { MfaChallenge } from '../components/MfaChallenge'
 import { AuthShell } from '../components/AuthShell'
 
@@ -45,6 +46,19 @@ export default function AuthCallback(): JSX.Element {
   const [awaitingCode, setAwaitingCode] = useState(false)
   // Whether this callback finishes a Settings link rather than a sign-in (kept across the 2FA step).
   const linkingRef = useRef(false)
+  // Set when this device is not recognised and the emailed code is still needed.
+  const [codeStep, setCodeStep] = useState<{ session: Session; sentTo: string; resendIn: number } | null>(null)
+
+  /** An unrecognised device enters the emailed code first; a remembered one finishes straight away. */
+  async function continueSignIn(session: Session, linking: boolean): Promise<void> {
+    const step = await api.auth.loginCode.start(session.access_token)
+    if (step.required) {
+      linkingRef.current = linking
+      setCodeStep({ session, sentTo: step.sentTo ?? session.user.email ?? '', resendIn: step.resendIn ?? 30 })
+      return
+    }
+    await finishSignIn(session, linking)
+  }
 
   /**
    * Sync the profile and open the app with the given session: the dashboard after a sign-in,
@@ -111,7 +125,7 @@ export default function AuthCallback(): JSX.Element {
           setAwaitingCode(true)
           return
         }
-        await finishSignIn(session, linking)
+        await continueSignIn(session, linking)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Authentication failed')
       }
@@ -121,11 +135,28 @@ export default function AuthCallback(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  if (codeStep) {
+    return (
+      <AuthShell>
+        <LoginCodeChallenge
+          accessToken={codeStep.session.access_token}
+          sentTo={codeStep.sentTo}
+          resendIn={codeStep.resendIn}
+          onVerified={() => { const session = codeStep.session; setCodeStep(null); void finishSignIn(session, linkingRef.current) }}
+          onCancel={() => { void supabase.auth.signOut().finally(() => navigate('/login', { replace: true })) }}
+        />
+      </AuthShell>
+    )
+  }
+
   if (awaitingCode) {
     return (
       <AuthShell>
         <MfaChallenge
-          onVerified={(session) => { setAwaitingCode(false); void finishSignIn(session, linkingRef.current) }}
+          onVerified={(session) => {
+            setAwaitingCode(false)
+            continueSignIn(session, linkingRef.current).catch((err: unknown) => setError(err instanceof Error ? err.message : 'Authentication failed'))
+          }}
           onCancel={() => { void supabase.auth.signOut().finally(() => navigate('/login', { replace: true })) }}
         />
       </AuthShell>

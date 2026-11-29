@@ -68,3 +68,13 @@ export type DeleteAccountBody = z.infer<typeof deleteAccountSchema>
 export type UpdateProfileBody = z.infer<typeof updateProfileSchema>
 export type ApplyProfessorBody = z.infer<typeof applyProfessorSchema>
 export type ApplyStudentBody = z.infer<typeof applyStudentSchema>
+/** Start (or resend) the email-code step of a sign-in. */
+export const loginCodeStartSchema = z.object({
+  resend: z.boolean().optional(),
+})
+
+/** Answer the email-code step of a sign-in. */
+export const loginCodeVerifySchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+  rememberDevice: z.boolean().optional(),
+})

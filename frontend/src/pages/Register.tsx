@@ -48,7 +48,7 @@ const revealButtonStyle: React.CSSProperties = {
 
 function Register(): JSX.Element {
   const navigate = useNavigate()
-  const { login, loginWithGoogle } = useAuth()
+  const { loginWithGoogle } = useAuth()
   const [googleLoading, setGoogleLoading] = useState(false)
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -89,22 +89,8 @@ function Register(): JSX.Element {
 
     try {
       await api.auth.register(email, password, firstName.trim(), lastName.trim())
-      const loginResponse = await api.auth.login(email, password)
-      login(
-        {
-          id: loginResponse.user.id,
-          email: loginResponse.user.email,
-          displayName: loginResponse.user.displayName ?? null,
-          firstName: loginResponse.user.firstName ?? firstName.trim(),
-          lastName: loginResponse.user.lastName ?? lastName.trim(),
-          role: 'student',
-          verificationStatus: 'approved',
-        },
-        loginResponse.session.access_token,
-        loginResponse.session.refresh_token
-      )
-      setSuccess('Account created. Redirecting…')
-      setTimeout(() => navigate('/dashboard'), 1500)
+      // No automatic sign-in: the new account signs in, and verifies this device, like any other.
+      navigate('/login', { replace: true, state: { notice: 'Account created. Sign in to continue; we will email you a code to verify this device.' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     } finally {

@@ -1,6 +1,8 @@
+import { professorFeaturesEnabled } from '../utils/features'
 import { Request, Response, NextFunction } from 'express'
 import { createClient, isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import { isMissingSecondFactor } from '../utils/tokenClaims'
+import { isLoginVerified } from '../skills/verifyLoginSession'
 import type { RoleName } from '../types/index'
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_KEY!)
@@ -69,32 +71,49 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenCheck
   return { ok: true, user: { id: user.id, email: user.email ?? '' } }
 }
 
-/** Basic authentication middleware: verifies Supabase Bearer JWT token. */
-export async function authMiddleware(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
-    const authHeader = req.headers.authorization
-    if (!authHeader) {
-      res.status(401).json({ error: '401 Unauthorized: No authorization header provided' })
-      return
-    }
+/**
+ * Build the authentication middleware. With `requireLoginCode`, a sign-in that has not passed the
+ * email code (and is not from a remembered device) is refused with `login_code_required`.
+ */
+function buildAuthMiddleware(requireLoginCode: boolean) {
+  return async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const authHeader = req.headers.authorization
+      if (!authHeader) {
+        res.status(401).json({ error: '401 Unauthorized: No authorization header provided' })
+        return
+      }
 
-    const check = await verifyAccessToken(authHeader.replace('Bearer ', ''))
-    if (!check.ok) {
-      res.status(check.code === 'auth_unavailable' ? 503 : 401).json(check.code ? { error: check.error, code: check.code } : { error: check.error })
-      return
-    }
+      const token = authHeader.replace('Bearer ', '')
+      const check = await verifyAccessToken(token)
+      if (!check.ok) {
+        res.status(check.code === 'auth_unavailable' ? 503 : 401).json(check.code ? { error: check.error, code: check.code } : { error: check.error })
+        return
+      }
 
-    req.user = check.user
-    next()
-  } catch (error) {
-    console.error('Auth middleware exception:', error)
-    res.status(500).json({ error: 'Auth middleware failed' })
+      if (requireLoginCode) {
+        const deviceHeader = req.headers['x-device-token']
+        const deviceToken = typeof deviceHeader === 'string' ? deviceHeader : undefined
+        if (!(await isLoginVerified(token, check.user.id, deviceToken))) {
+          res.status(401).json({ error: '401 Unauthorized: Enter the code sent to your email', code: 'login_code_required' })
+          return
+        }
+      }
+
+      req.user = check.user
+      next()
+    } catch (error) {
+      console.error('Auth middleware exception:', error)
+      res.status(500).json({ error: 'Auth middleware failed' })
+    }
   }
 }
+
+/** Authentication middleware: a valid Supabase Bearer token whose sign-in passed the email code. */
+export const authMiddleware = buildAuthMiddleware(true)
+
+/** Authentication without the email-code step: only for the routes that run that step. */
+export const authMiddlewareBeforeLoginCode = buildAuthMiddleware(false)
 
 /** Admin-only middleware: verifies the user has the 'admin' role. */
 export async function requireAdmin(
@@ -188,6 +207,10 @@ export async function requireProfessorForClassFolder(
 ): Promise<void> {
   if (req.body?.folderType !== 'class') {
     next()
+    return
+  }
+  if (!professorFeaturesEnabled()) {
+    res.status(400).json({ error: 'Class folders are not available' })
     return
   }
   await requireApprovedProfessor(req, res, next)

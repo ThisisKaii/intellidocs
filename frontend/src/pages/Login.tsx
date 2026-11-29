@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Eye, EyeOff } from 'lucide-react'
 import { LogoMark } from '../components/Logo'
@@ -9,6 +9,7 @@ import { api } from '../services/api'
 import { supabase } from '../lib/supabase'
 import { needsMfaChallenge } from '../lib/mfa'
 import { MfaChallenge } from '../components/MfaChallenge'
+import { LoginCodeChallenge } from '../components/LoginCodeChallenge'
 import type { Session } from '@supabase/supabase-js'
 
 type LoginResult = Awaited<ReturnType<typeof api.auth.login>>
@@ -24,6 +25,24 @@ function Login(): JSX.Element {
   const [loading, setLoading] = useState(false)
   // Set after the password step when the account still needs its authenticator code.
   const [pendingLogin, setPendingLogin] = useState<LoginResult | null>(null)
+  // Set when this device is not recognised and the emailed code is still needed.
+  const [codeStep, setCodeStep] = useState<{ response: LoginResult; accessToken: string; refreshToken: string; sentTo: string; resendIn: number } | null>(null)
+  // A message carried from another page, e.g. "Account created" after registering.
+  const location = useLocation()
+  const notice = (location.state as { notice?: string } | null)?.notice ?? ''
+
+  /**
+   * After the password (and any authenticator code): an unrecognised device must enter the
+   * emailed code before the dashboard opens; a remembered one goes straight in.
+   */
+  async function continueSignIn(response: LoginResult, accessToken: string, refreshToken: string): Promise<void> {
+    const step = await api.auth.loginCode.start(accessToken)
+    if (step.required) {
+      setCodeStep({ response, accessToken, refreshToken, sentTo: step.sentTo ?? response.user.email, resendIn: step.resendIn ?? 30 })
+      return
+    }
+    completeLogin(response, accessToken, refreshToken)
+  }
 
   /** Finish signing in with the given session tokens and open the dashboard. */
   function completeLogin(response: LoginResult, accessToken: string, refreshToken: string): void {
@@ -48,7 +67,13 @@ function Login(): JSX.Element {
 
   /** The code was accepted: sign in with the upgraded session. */
   function handleMfaVerified(session: Session): void {
-    if (pendingLogin) completeLogin(pendingLogin, session.access_token, session.refresh_token)
+    if (!pendingLogin) return
+    const response = pendingLogin
+    setPendingLogin(null)
+    continueSignIn(response, session.access_token, session.refresh_token).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Login failed')
+      void supabase.auth.signOut()
+    })
   }
 
   /** The user backed out of the code step: drop the half-finished session. */
@@ -100,7 +125,7 @@ function Login(): JSX.Element {
         setPendingLogin(response)
         return
       }
-      completeLogin(response, response.session.access_token, response.session.refresh_token)
+      await continueSignIn(response, response.session.access_token, response.session.refresh_token)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {
@@ -114,6 +139,20 @@ function Login(): JSX.Element {
 
   function handlePasswordChange(event: ChangeEvent<HTMLInputElement>) {
     setPassword(event.target.value)
+  }
+
+  if (codeStep) {
+    return (
+      <AuthShell>
+        <LoginCodeChallenge
+          accessToken={codeStep.accessToken}
+          sentTo={codeStep.sentTo}
+          resendIn={codeStep.resendIn}
+          onVerified={() => completeLogin(codeStep.response, codeStep.accessToken, codeStep.refreshToken)}
+          onCancel={() => { void supabase.auth.signOut(); setCodeStep(null); setPassword('') }}
+        />
+      </AuthShell>
+    )
   }
 
   if (pendingLogin) {
@@ -235,6 +274,12 @@ function Login(): JSX.Element {
             </span>
             <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--border)' }} />
           </div>
+
+          {notice && !error && (
+            <p role="status" data-testid="login-notice" className="mb-5 rounded-lg border border-border bg-secondary/60 px-3.5 py-2.5 text-[0.8125rem]">
+              {notice}
+            </p>
+          )}
 
           {/* Error banner — animated entrance */}
           {error && (

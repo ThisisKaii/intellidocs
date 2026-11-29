@@ -23,3 +23,15 @@ export function isMissingSecondFactor(user: UserWithFactors, token: string): boo
   const hasVerifiedFactor = (user.factors ?? []).some((factor) => factor.status === 'verified')
   return hasVerifiedFactor && tokenAssuranceLevel(token) !== 'aal2'
 }
+
+/** The Supabase sign-in session id in an access token (`session_id`), or null when absent. */
+export function tokenSessionId(token: string): string | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as { session_id?: unknown }
+    return typeof claims.session_id === 'string' && claims.session_id ? claims.session_id : null
+  } catch {
+    return null
+  }
+}

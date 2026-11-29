@@ -4,6 +4,7 @@
 /// <reference types="vite/client" />
 
 import type { JSONContent } from '@tiptap/core'
+import { getDeviceToken } from '@/lib/deviceToken'
 import type { PageLayoutData } from '@/lib/pageLayout'
 import type { GenreSignals } from '@/lib/genreSignals'
 import { supabase } from '../lib/supabase'
@@ -1158,6 +1159,42 @@ export async function recoverAuthSession(): Promise<boolean> {
   return sessionRefreshPromise
 }
 
+/** The remembered-device header, when this browser is remembered. */
+function deviceHeader(): Record<string, string> {
+  const deviceToken = getDeviceToken()
+  return deviceToken ? { 'X-Device-Token': deviceToken } : {}
+}
+
+/** Answer of starting the email-code step of a sign-in. */
+export interface LoginCodeStart {
+  required: boolean
+  sentTo?: string
+  resendIn?: number
+}
+
+/** A remembered device listed in Settings. */
+export interface TrustedDeviceRecord {
+  id: string
+  label: string
+  created_at: string
+  last_used_at: string
+  expires_at: string
+}
+
+/** POST to a login-code route with an explicit token (the session is not stored until the step passes). */
+async function postLoginCode<T>(path: string, accessToken: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}/auth/login-code/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}`, ...deviceHeader() },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error('Network error: unable to reach the server.')
+  })
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string }
+  if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}: Request failed`)
+  return data
+}
+
 async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const isSafeMethod = !options?.method || options.method === 'GET' || options.method === 'HEAD'
 
@@ -1168,6 +1205,7 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
       headers: {
         ...options?.headers,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...deviceHeader(),
       },
     }).catch(async (): Promise<Response> => {
       // Network-level failure (e.g. server mid-restart). Retry for safe methods.
@@ -1178,6 +1216,7 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
           headers: {
             ...options?.headers,
             ...(getAuthToken() ? { Authorization: `Bearer ${getAuthToken()}` } : {}),
+            ...deviceHeader(),
           },
         })
       }
@@ -1195,9 +1234,11 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
     const rawBody: string = await response.text().catch(() => '')
 
     let errorMessage = `HTTP ${response.status}: Request failed`
+    let errorCode: string | undefined
     try {
-      const parsed = JSON.parse(rawBody) as { error?: unknown }
+      const parsed = JSON.parse(rawBody) as { error?: unknown; code?: unknown }
       if (typeof parsed.error === 'string') errorMessage = parsed.error
+      if (typeof parsed.code === 'string') errorCode = parsed.code
     } catch {
       /* body is not JSON (e.g. proxy HTML error page) */
     }
@@ -1208,7 +1249,8 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
     }
 
     if (response.status === 401) {
-      if (attempt === 0 && (await recoverAuthSession())) {
+      // A sign-in that skipped the email code cannot be fixed by refreshing: sign in again.
+      if (attempt === 0 && errorCode !== 'login_code_required' && (await recoverAuthSession())) {
         continue // tokens rotated, retry with the new Authorization header
       }
       clearAuthSession()
@@ -1269,6 +1311,18 @@ export const api = {
   },
 
   auth: {
+    /** The emailed-code step of a sign-in on a device that is not remembered. */
+    loginCode: {
+      start: (accessToken: string, resend = false): Promise<LoginCodeStart> =>
+        postLoginCode<LoginCodeStart>('start', accessToken, { resend }),
+      verify: (accessToken: string, code: string, rememberDevice: boolean): Promise<{ verified: boolean; deviceToken: string | null }> =>
+        postLoginCode('verify', accessToken, { code, rememberDevice }),
+    },
+    /** Devices that skip the sign-in code. */
+    devices: {
+      list: async (): Promise<TrustedDeviceRecord[]> => (await fetchAPI<{ devices: TrustedDeviceRecord[] }>('auth/devices')).devices,
+      forget: (id?: string): Promise<null> => fetchAPI<null>(id ? `auth/devices/${id}` : 'auth/devices', { method: 'DELETE' }),
+    },
     login: async (email: string, password: string): Promise<LoginResponse> => {
       return fetchAPI<LoginResponse>('auth/login', {
         method: 'POST',
