@@ -5318,6 +5318,11 @@ export default function Document(): JSX.Element {
           onOpenHelp={() => setHelpOpen(true)}
           readOnly={readOnly}
           onApplyPreset={readOnly ? undefined : (key) => { void handleApplyAcademicPreset(key) }}
+          onInsertFromVersion={(html) => {
+            const live = liveEditorRef.current
+            if (!live || live.isDestroyed || !live.isEditable) return
+            live.chain().focus().insertContent(html).run()
+          }}
           onVersionRestored={(version) => {
             // The server already rebuilt the tabs of a restored version (or removed them, for one
             // taken before a split): load the document again rather than pushing one body in.

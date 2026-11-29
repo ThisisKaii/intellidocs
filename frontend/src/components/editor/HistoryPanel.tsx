@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Clock, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
+import { Bookmark, Clock, Eye, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
+import { VersionSnapshotViewer } from './VersionSnapshotViewer'
+import { useAuth } from '@/hooks/useAuth'
+import { PLANS } from '@/lib/planFeatures'
 import { api, type DocumentVersion } from '@/services/api'
 import { diffToHtml } from '@/lib/htmlDiff'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
@@ -16,7 +19,12 @@ interface HistoryPanelProps {
   /** The tab open in a document split into tabs: its versions are listed (tabs are versioned one by one). */
   tabId?: string | null
   onRestored: (version: DocumentVersion) => void
+  /** Insert HTML taken from an old version at the cursor of the current document. */
+  onInsertHtml?: (html: string) => void
 }
+
+/** The reason of a snapshot the user named (the server counts these against the plan). */
+const NAMED_PREFIX = 'Named: '
 
 /** Format a Supabase timestamptz into a short human-readable stamp. */
 function formatStamp(iso: string): string {
@@ -34,6 +42,7 @@ export function versionReasonLabel(reason: string | null | undefined): string | 
   if (!reason || reason === 'autosave') return null
   if (reason === 'preset') return 'Saved when a formatting preset was applied'
   if (reason === 'before_tab_deleted') return 'Saved before a tab was deleted'
+  if (reason.startsWith(NAMED_PREFIX)) return `Snapshot: ${reason.slice(NAMED_PREFIX.length)}`
   // Named versions ("Before the assistant: Page setup (…)"): the change, as it was described.
   const assistant = /^Before the assistant:\s*(.+)$/s.exec(reason)
   return assistant ? `Before the assistant changed: ${assistant[1]}` : reason
@@ -62,7 +71,15 @@ export default function HistoryPanel({
   loadCurrentHtml,
   tabId,
   onRestored,
+  onInsertHtml,
 }: HistoryPanelProps): JSX.Element {
+  const { user } = useAuth()
+  const canTake = PLANS[user?.plan ?? 'free'].features.snapshotInsert
+  const [viewing, setViewing] = useState<DocumentVersion | null>(null)
+  const [naming, setNaming] = useState(false)
+  const [snapshotName, setSnapshotName] = useState('')
+  const [savingSnapshot, setSavingSnapshot] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const [versions, setVersions] = useState<DocumentVersion[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
@@ -88,7 +105,26 @@ export default function HistoryPanel({
     return () => {
       cancelled = true
     }
-  }, [documentId, tabId])
+  }, [documentId, tabId, reloadKey])
+
+  /** Save the document as it is now under a name the user chose. */
+  async function saveNamedSnapshot(): Promise<void> {
+    const name = snapshotName.trim()
+    if (!documentId || name.length < 1) return
+    setSavingSnapshot(true)
+    setError(null)
+    try {
+      await api.documents.checkpoint(documentId, `${NAMED_PREFIX}${name.slice(0, 180)}`, tabId)
+      setNaming(false)
+      setSnapshotName('')
+      setReloadKey((key) => key + 1)
+    } catch (err) {
+      // Over the plan's limit the plan chooser opens; anything else is shown here.
+      if ((err as { status?: number }).status !== 402) setError('Could not save the snapshot. Try again.')
+    } finally {
+      setSavingSnapshot(false)
+    }
+  }
 
   /** The version with its text: the history list leaves each version's text out. */
   async function withBody(v: DocumentVersion): Promise<DocumentVersion> {
@@ -146,6 +182,30 @@ export default function HistoryPanel({
           Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. “Show Changes” compares a snapshot to the current text — additions in green, removals struck through red. Restore rolls back both text and formatting.
         </span>
       </div>
+
+      {naming ? (
+        <form
+          onSubmit={(event) => { event.preventDefault(); void saveNamedSnapshot() }}
+          style={{ display: 'flex', gap: '0.375rem' }}
+        >
+          <input
+            autoFocus
+            value={snapshotName}
+            onChange={(event) => setSnapshotName(event.target.value)}
+            placeholder="Name this snapshot, e.g. Before adviser's comments"
+            maxLength={180}
+            data-testid="snapshot-name"
+            className="settings-input"
+            style={{ flex: 1, height: '2rem', fontSize: '0.75rem' }}
+          />
+          <button type="submit" disabled={savingSnapshot || !snapshotName.trim()} className="btn-primary" style={{ fontSize: '0.75rem', padding: '0 0.75rem' }}>Save</button>
+          <button type="button" onClick={() => setNaming(false)} style={diffButtonStyle(false)}>Cancel</button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setNaming(true)} style={{ ...diffButtonStyle(false), alignSelf: 'flex-start' }} data-testid="save-snapshot">
+          <Bookmark style={{ width: '12px', height: '12px' }} /> Save snapshot
+        </button>
+      )}
 
       {error && (
         <p style={{ fontSize: '0.75rem', color: 'var(--destructive)', margin: 0 }}>{error}</p>
@@ -271,6 +331,16 @@ export default function HistoryPanel({
                 </div>
                 <button
                   type="button"
+                  onClick={() => setViewing(v)}
+                  style={diffButtonStyle(viewing?.version_id === v.version_id)}
+                  title="Open this version read only, to copy something from it"
+                  data-testid="view-version"
+                >
+                  <Eye style={{ width: '12px', height: '12px' }} />
+                  View
+                </button>
+                <button
+                  type="button"
                   onClick={() => void toggleDiff(v)}
                   style={diffButtonStyle(diffingId === v.version_id)}
                 >
@@ -311,6 +381,16 @@ export default function HistoryPanel({
             </div>
           )
         })
+      )}
+      {viewing && documentId && (
+        <VersionSnapshotViewer
+          documentId={documentId}
+          version={viewing}
+          currentHtml={currentHtml}
+          canTake={canTake}
+          onInsert={(html) => onInsertHtml?.(html)}
+          onClose={() => setViewing(null)}
+        />
       )}
     </div>
   )

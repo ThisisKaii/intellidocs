@@ -117,6 +117,8 @@ interface EditorSidePanelProps {
   toolsSection?: ReactNode
   /** Called after a version snapshot is restored onto the document. */
   onVersionRestored?: (version: DocumentVersion) => void
+  /** Insert HTML taken from an old version at the cursor (History → View). */
+  onInsertFromVersion?: (html: string) => void
   /** Opens the help sheet. */
   onOpenHelp?: () => void
   /** Narrow screens: render as a bottom sheet that never covers the page until opened. */
@@ -177,6 +179,7 @@ export default function EditorSidePanel({
   readOnly = false,
   toolsSection,
   onVersionRestored,
+  onInsertFromVersion,
   onOpenHelp,
   compact = false,
   onApplyPreset,
@@ -352,6 +355,7 @@ export default function EditorSidePanel({
               loadCurrentHtml={loadCurrentHtml}
               tabId={historyTabId}
               onRestored={(version) => onVersionRestored?.(version)}
+              onInsertHtml={onInsertFromVersion}
             />
           )}
           {activeTab === 'tools' && !readOnly && (

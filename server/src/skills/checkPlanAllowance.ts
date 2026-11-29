@@ -4,6 +4,7 @@ import { getPlanRow } from '../models/userModel'
 import {
   addWeeklyUsage,
   countDocumentCollaborators,
+  countNamedSnapshots,
   countOwnedDocuments,
   countSavedPresets,
   getAccountFacts,
@@ -122,6 +123,14 @@ export async function assertCanSavePreset(userId: string): Promise<void> {
   if (context.limits.savedPresets === null) return
   assertUnderCap(await countSavedPresets(userId), context.limits.savedPresets, context.plan, 'presets',
     'The {plan} plan saves up to {limit} custom presets and styles. Delete one or upgrade to save more.')
+}
+
+/** Refuse another named snapshot once the document has as many as the plan allows. */
+export async function assertCanNameSnapshot(userId: string, documentId: string): Promise<void> {
+  const context = await getPlanContext(userId)
+  if (context.limits.namedSnapshotsPerDocument === null) return
+  assertUnderCap(await countNamedSnapshots(documentId), context.limits.namedSnapshotsPerDocument, context.plan, 'named_snapshots',
+    'On the {plan} plan a document keeps up to {limit} named snapshots. Upgrade to save more.')
 }
 
 /** Refuse a feature the user's plan does not include. */

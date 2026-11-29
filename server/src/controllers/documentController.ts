@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
-import { assertCanCreateDocument, getPlanContext, sendPlanLimit } from '../skills/checkPlanAllowance'
+import { NAMED_SNAPSHOT_PREFIX } from '../models/usageModel'
+import { assertCanCreateDocument, assertCanNameSnapshot, getPlanContext, sendPlanLimit } from '../skills/checkPlanAllowance'
 import * as documentModel from '../models/documentModel'
 import * as documentTabModel from '../models/documentTabModel'
 import { hasTabBreaks } from '../utils/documentTabs'
@@ -76,10 +77,12 @@ export async function createDocumentCheckpoint(req: Request, res: Response): Pro
       return
     }
     const { reason, tabId } = req.body as { reason: string; tabId?: string }
+    if (reason.startsWith(NAMED_SNAPSHOT_PREFIX)) await assertCanNameSnapshot(userId, id)
     const doc = await documentModel.checkpointDocumentVersion(id, userId, reason)
     if (hasTabBreaks(doc.content) && tabId) await documentTabModel.checkpointTab(doc, tabId, reason, userId)
     res.status(201).json({ ok: true })
   } catch (error) {
+    if (sendPlanLimit(res, error)) return
     const status = (error as Error & { status?: number }).status
     res.status(status ?? 500).json({ error: (error as Error).message })
   }

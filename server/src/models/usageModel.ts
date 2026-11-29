@@ -79,7 +79,15 @@ export function countSavedPresets(userId: string): Promise<number> {
   return countRows('user_presets', { user_id: userId })
 }
 
+/** Prefix of the reason of a snapshot the user named ("Named: Before chapter 3 rewrite"). */
+export const NAMED_SNAPSHOT_PREFIX = 'Named: '
+
 /** Named snapshots saved on a document. */
-export function countNamedSnapshots(documentId: string): Promise<number> {
-  return countRows('document_versions', { document_id: documentId, reason: 'named' })
+export async function countNamedSnapshots(documentId: string): Promise<number> {
+  const { count, error } = await supabase
+    .from('document_versions')
+    .select('*', { count: 'exact', head: true })
+    .eq('document_id', documentId)
+    .like('reason', `${NAMED_SNAPSHOT_PREFIX}%`)
+  return error ? 0 : count ?? 0
 }
