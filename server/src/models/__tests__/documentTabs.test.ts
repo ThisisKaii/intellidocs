@@ -1,3 +1,9 @@
+// Version authors are covered by versionAuthorModel.test.ts.
+jest.mock('../versionAuthorModel', () => ({
+  noteContributor: jest.fn(),
+  versionAuthorFields: jest.fn(async () => ({})),
+  namesFor: jest.fn(async () => new Map()),
+}))
 import type { Document, EditorJson } from '../../types/index'
 import { joinBody, splitBody, stripTabBreaks } from '../../utils/documentTabs'
 

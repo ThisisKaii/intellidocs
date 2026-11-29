@@ -661,6 +661,12 @@ export interface DocumentVersion {
   tab_id?: string | null
   tab_title?: string | null
   tab_position?: number | null
+  /** Who saved this version, on a shared document (migration 057); null on private documents. */
+  edited_by?: string | null
+  edited_by_name?: string | null
+  /** Everyone who edited since the version before it (ids), and their names for the history list. */
+  contributors?: string[] | null
+  contributor_names?: Array<{ id: string; name: string }>
 }
 
 /** Format state captured with a version snapshot (stored in editor_prefs). */

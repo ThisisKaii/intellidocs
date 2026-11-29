@@ -1,3 +1,4 @@
+import { namesFor, noteContributor, versionAuthorFields } from './versionAuthorModel'
 import { professorFeaturesEnabled } from '../utils/features'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
@@ -602,7 +603,8 @@ export async function updateDocument(
   // Snapshot the new state for the undo-lock version history (best-effort).
   const updated = data! as Document
   if (updated.content) {
-    void snapshotDocumentVersion(updated, 'autosave')
+    noteContributor(updated.id, userId)
+    void snapshotDocumentVersion(updated, 'autosave', false, userId)
   }
 
   return updated
@@ -698,6 +700,8 @@ export async function snapshotDocumentVersion(
   doc: Document,
   reason = 'autosave',
   force = false,
+  /** Who saved this version; recorded (with everyone who edited since) on shared documents only. */
+  editorId?: string,
 ): Promise<void> {
   // A tabbed document's row holds only its skeleton: its versions are kept per tab
   // (documentTabModel), and a skeleton restored as a version would empty every tab.
@@ -717,8 +721,15 @@ export async function snapshotDocumentVersion(
       orientation: doc.orientation,
       editor_prefs: buildFormatSnapshot(doc),
       reason,
+      ...(await versionAuthorFields(doc, editorId)),
     }
     let { error } = await supabase.from('document_versions').insert(snapshot)
+    if (error && /edited_by|contributors/.test(error.message)) {
+      // Migration 057 not applied yet: keep the version without its authors.
+      delete snapshot.edited_by
+      delete snapshot.contributors
+      ;({ error } = await supabase.from('document_versions').insert(snapshot))
+    }
     if (isUndefinedColumnError(error)) {
       // Migration 037 not applied yet: keep the snapshot without the editor JSON.
       delete snapshot.content_json
@@ -744,9 +755,10 @@ export async function getDocumentVersions(
   tabId?: string,
   /** Leave out versions older than this (the plan's history window). */
   since?: string,
+  userEmail?: string,
 ): Promise<DocumentVersion[]> {
-  // Only the owner may read the version history of a document.
-  const doc = await getDocumentById(documentId, userId)
+  // The owner, or anyone who may edit the shared document, may read its history.
+  const doc = await getDocumentForHistory(documentId, userId, userEmail)
 
   // The list leaves out each version's body (content, content_json): for a long manuscript that is
   // megabytes a row, and fifty of them timed the query out, so History could not open at all. A
@@ -756,21 +768,54 @@ export async function getDocumentVersions(
     if (since) query = query.gte('created_at', since)
     return (forTab ? query.or(`tab_id.eq.${forTab},tab_id.is.null`) : query).order('created_at', { ascending: false }).limit(50)
   }
-  let { data, error } = await list(tabId, VERSION_LIST_COLUMNS)
+  let { data, error } = await list(tabId, VERSION_LIST_COLUMNS_WITH_AUTHORS)
+  // Without the author columns (migration 057 not run yet), list the versions without them.
+  if (isUndefinedColumnError(error)) ({ data, error } = await list(tabId, VERSION_LIST_COLUMNS))
   // A database without the tab columns (migration 048 not run yet) lists every version without them.
   if (isUndefinedColumnError(error)) ({ data, error } = await list(undefined, VERSION_LIST_COLUMNS_BEFORE_TABS))
 
   if (error) throw new Error(`Failed to list document versions: ${error.message}`)
-  return ((data as unknown as DocumentVersion[] | null) || []).map((version) => ({ ...version, content: version.content ?? '' }))
+  const versions = ((data as unknown as DocumentVersion[] | null) || []).map((version) => ({ ...version, content: version.content ?? '' }))
+  return withAuthorNames(versions)
+}
+
+/** Add display names for each version's editor and contributors (shared documents only have them). */
+async function withAuthorNames(versions: DocumentVersion[]): Promise<DocumentVersion[]> {
+  const ids = versions.flatMap((version) => [version.edited_by ?? null, ...(version.contributors ?? [])]).filter((id): id is string => Boolean(id))
+  if (ids.length === 0) return versions
+  const names = await namesFor(ids).catch(() => new Map<string, string>())
+  return versions.map((version) => ({
+    ...version,
+    edited_by_name: version.edited_by ? names.get(version.edited_by) ?? null : null,
+    contributor_names: (version.contributors ?? []).map((id) => ({ id, name: names.get(id) ?? 'Someone' })),
+  }))
+}
+
+/**
+ * The document, when the user may read its history: its owner, or a collaborator who may edit it.
+ * Anyone else gets 404, as for any document they cannot see.
+ */
+async function getDocumentForHistory(documentId: string, userId: string, userEmail?: string): Promise<Document> {
+  try {
+    return await getDocumentById(documentId, userId)
+  } catch (error) {
+    if ((error as { status?: number }).status !== 404) throw error
+  }
+  const doc = await getDocumentForUser(documentId, userId, userEmail)
+  if (!(await canEditDocument(doc, userId))) {
+    throw Object.assign(new Error('Document not found'), { status: 404 })
+  }
+  return doc
 }
 
 const VERSION_LIST_COLUMNS_BEFORE_TABS =
   'version_id, document_id, user_id, title, word_count, version_number, page_size, margins, orientation, editor_prefs, reason, created_at'
 const VERSION_LIST_COLUMNS = `${VERSION_LIST_COLUMNS_BEFORE_TABS}, tab_id, tab_title`
+const VERSION_LIST_COLUMNS_WITH_AUTHORS = `${VERSION_LIST_COLUMNS}, edited_by, contributors`
 
 /** One version with its body, for comparing or restoring it. Owner only, like the history itself. */
-export async function getDocumentVersion(documentId: string, userId: string, versionId: string): Promise<DocumentVersion> {
-  const doc = await getDocumentById(documentId, userId)
+export async function getDocumentVersion(documentId: string, userId: string, versionId: string, userEmail?: string): Promise<DocumentVersion> {
+  const doc = await getDocumentForHistory(documentId, userId, userEmail)
   const { data, error } = await supabase
     .from('document_versions')
     .select('*')
@@ -790,7 +835,7 @@ export async function getDocumentVersion(documentId: string, userId: string, ver
  */
 export async function checkpointDocumentVersion(documentId: string, userId: string, reason: string): Promise<Document> {
   const doc = await getDocumentById(documentId, userId)
-  if (!hasTabBreaks(doc.content)) await snapshotDocumentVersion(doc, reason, true)
+  if (!hasTabBreaks(doc.content)) await snapshotDocumentVersion(doc, reason, true, userId)
   return doc
 }
 

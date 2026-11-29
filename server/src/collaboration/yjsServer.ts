@@ -1,3 +1,4 @@
+import { noteContributor } from '../models/versionAuthorModel'
 import type { Server } from 'http'
 import { randomUUID } from 'crypto'
 import { WebSocketServer, WebSocket, type RawData } from 'ws'
@@ -68,6 +69,9 @@ const connectionQuerySchema = z.object({
 interface Connection {
   ws: WebSocket
   readOnly: boolean
+  /** The signed-in editor and the document, so live edits are credited in the version history. */
+  userId: string
+  documentId: string
   /** Awareness client ids this socket announced, cleared when it leaves. */
   awarenessIds: Set<number>
   alive: boolean
@@ -151,6 +155,7 @@ function handleMessage(room: Room, conn: Connection, data: Uint8Array): void {
       // Read-only connections (viewers, reviewing professors) receive edits but never send them.
       if (syncType === syncProtocol.messageYjsSyncStep2) syncProtocol.readSyncStep2(decoder, room.doc, conn)
       else if (syncType === syncProtocol.messageYjsUpdate) syncProtocol.readUpdate(decoder, room.doc, conn)
+      if (syncType !== syncProtocol.messageYjsSyncStep1) noteContributor(conn.documentId, conn.userId)
     }
     if (encoding.length(encoder) > 1) send(conn, encoding.toUint8Array(encoder))
     return
@@ -247,7 +252,7 @@ async function onConnection(ws: WebSocket, url: URL): Promise<void> {
   }
 
   const activeRoom = room
-  const conn: Connection = { ws, readOnly, awarenessIds: new Set(), alive: true }
+  const conn: Connection = { ws, readOnly, userId: auth.user.id, documentId, awarenessIds: new Set(), alive: true }
   activeRoom.connections.set(ws, conn)
 
   ws.on('pong', () => {

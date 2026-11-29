@@ -184,6 +184,11 @@ export interface DocumentVersion {
   /** A version of one tab of a tabbed document: the tab, and its title then. Null for a whole document. */
   tab_id?: string | null
   tab_title?: string | null
+  /** On a shared document: who saved this version, and everyone who edited since the one before. */
+  edited_by?: string | null
+  edited_by_name?: string | null
+  contributors?: string[] | null
+  contributor_names?: Array<{ id: string; name: string }>
 }
 
 export interface FolderRecord {

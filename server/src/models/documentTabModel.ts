@@ -1,3 +1,4 @@
+import { noteContributor, versionAuthorFields } from './versionAuthorModel'
 import { randomUUID } from 'crypto'
 import type { CreateDocumentRequest, Document, EditorJson } from '../types/index'
 import { EDITOR_JSON_MAX_CHARS } from '../../schemas/documentSchemas'
@@ -286,11 +287,11 @@ interface TabState {
  * unless `force` (before a tab is deleted). Best-effort: without migration 049 there are no tab
  * versions (a version without its tab would restore one chapter over the whole document).
  */
-async function snapshotTab(doc: Document, tab: TabState, reason: string, force = false): Promise<void> {
+async function snapshotTab(doc: Document, tab: TabState, reason: string, force = false, editorId?: string): Promise<void> {
   const throttleKey = `${doc.id}:${tab.tab_id}`
   try {
     if (!force && !(await versionSnapshotDue(throttleKey))) return
-    const { error } = await supabase.from('document_versions').insert({
+    const row: Record<string, unknown> = {
       document_id: doc.id,
       user_id: doc.user_id,
       tab_id: tab.tab_id,
@@ -305,7 +306,15 @@ async function snapshotTab(doc: Document, tab: TabState, reason: string, force =
       orientation: doc.orientation,
       editor_prefs: buildFormatSnapshot(doc),
       reason,
-    })
+      // Who edited, on shared documents only (migration 057).
+      ...(await versionAuthorFields(doc, editorId)),
+    }
+    let { error } = await supabase.from('document_versions').insert(row)
+    if (error && /edited_by|contributors/.test(error.message)) {
+      delete row.edited_by
+      delete row.contributors
+      ;({ error } = await supabase.from('document_versions').insert(row))
+    }
     if (error) return
     await markVersionSnapshot(throttleKey)
   } catch {
@@ -322,7 +331,7 @@ export interface SaveTabInput {
 }
 
 /** Save one tab's body (what the editor sends while a tab is open). */
-export async function saveTab(doc: Document, tabId: string, input: SaveTabInput): Promise<TabSummary> {
+export async function saveTab(doc: Document, tabId: string, input: SaveTabInput, editorId?: string): Promise<TabSummary> {
   const existing = await getTab(doc.id, tabId)
   // Only growth counts toward the owner's quota, as for whole documents.
   await assertWithinStorageQuota(
@@ -355,7 +364,8 @@ export async function saveTab(doc: Document, tabId: string, input: SaveTabInput)
   await invalidateDocumentCache(doc.id)
   // Positions run 0, 1, 2…: the first tab's text is the grid preview.
   if (existing.position === 0) await refreshPreview(doc.id, input.content)
-  void snapshotTab(doc, { ...existing, content: input.content, content_json: input.content_json ?? null }, 'autosave')
+  if (editorId) noteContributor(doc.id, editorId)
+  void snapshotTab(doc, { ...existing, content: input.content, content_json: input.content_json ?? null }, 'autosave', false, editorId)
   return data as TabSummary
 }
 
@@ -589,8 +599,8 @@ export async function deleteTab(doc: Document, tabId: string): Promise<TabSummar
  * deleted since, the tab comes back at its old place. The rest of the document is untouched.
  */
 /** Save one tab as it is now as a named version, however recently the last one was taken. */
-export async function checkpointTab(doc: Document, tabId: string, reason: string): Promise<void> {
-  await snapshotTab(doc, await getTab(doc.id, tabId), reason, true)
+export async function checkpointTab(doc: Document, tabId: string, reason: string, editorId?: string): Promise<void> {
+  await snapshotTab(doc, await getTab(doc.id, tabId), reason, true, editorId)
 }
 
 export async function restoreTabVersion(

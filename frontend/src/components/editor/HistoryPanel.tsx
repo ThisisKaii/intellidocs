@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clock, RotateCcw, History, Diff, Palette } from 'lucide-react'
+import { Clock, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
 import { api, type DocumentVersion } from '@/services/api'
 import { diffToHtml } from '@/lib/htmlDiff'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
@@ -37,6 +37,18 @@ export function versionReasonLabel(reason: string | null | undefined): string | 
   // Named versions ("Before the assistant: Page setup (…)"): the change, as it was described.
   const assistant = /^Before the assistant:\s*(.+)$/s.exec(reason)
   return assistant ? `Before the assistant changed: ${assistant[1]}` : reason
+}
+
+/** Everyone who edited a shared document, with their latest edit, newest first. */
+export function contributorSummary(versions: DocumentVersion[]): Array<{ id: string; name: string; lastEdit: string }> {
+  const people = new Map<string, { id: string; name: string; lastEdit: string }>()
+  for (const version of versions) {
+    for (const person of version.contributor_names ?? []) {
+      const known = people.get(person.id)
+      if (!known || version.created_at > known.lastEdit) people.set(person.id, { ...person, lastEdit: version.created_at })
+    }
+  }
+  return Array.from(people.values()).sort((a, b) => b.lastEdit.localeCompare(a.lastEdit))
 }
 
 /**
@@ -139,6 +151,23 @@ export default function HistoryPanel({
         <p style={{ fontSize: '0.75rem', color: 'var(--destructive)', margin: 0 }}>{error}</p>
       )}
 
+      {/* Shared documents only: who has edited, newest first. */}
+      {contributorSummary(versions).length > 0 && (
+        <div data-testid="history-contributors" style={{ padding: '0.5rem 0.625rem', borderRadius: '0.5rem', border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
+          <p style={{ margin: '0 0 0.375rem', display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', fontWeight: 600 }}>
+            <Users style={{ width: '13px', height: '13px', color: 'var(--primary)' }} /> Contributors
+          </p>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+            {contributorSummary(versions).map((person) => (
+              <li key={person.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.6875rem' }}>
+                <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</span>
+                <span style={{ color: 'var(--muted-foreground)', flexShrink: 0 }}>last edit {formatStamp(person.lastEdit)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {loading ? (
         <p style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', margin: 0 }}>Loading history…</p>
       ) : versions.length === 0 ? (
@@ -224,6 +253,14 @@ export default function HistoryPanel({
                       }}
                     >
                       {versionReasonLabel(v.reason)}
+                    </p>
+                  )}
+                  {(v.contributor_names?.length ?? 0) > 0 && (
+                    <p data-testid="version-authors" style={{ margin: '0.125rem 0', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.6875rem', color: 'var(--foreground)' }}>
+                      <Users style={{ width: '11px', height: '11px', color: 'var(--muted-foreground)', flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        Edited by {(v.contributor_names ?? []).map((person) => person.name).join(', ')}
+                      </span>
                     </p>
                   )}
                   <p style={{ margin: 0, fontSize: '0.65625rem', color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

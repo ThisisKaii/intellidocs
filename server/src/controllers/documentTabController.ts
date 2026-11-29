@@ -79,7 +79,7 @@ export async function saveTab(req: Request, res: Response): Promise<void> {
       page_count: body.page_count,
       caption_counts: body.caption_counts,
       outline: body.outline,
-    })
+    }, req.user?.id)
     res.status(200).json(tab)
   } catch (error) {
     sendError(res, error)

@@ -31,7 +31,7 @@ export async function getDocumentVersion(req: Request, res: Response): Promise<v
       res.status(400).json({ error: 'Document and version IDs are required' })
       return
     }
-    res.json(await documentModel.getDocumentVersion(id, userId, versionId))
+    res.json(await documentModel.getDocumentVersion(id, userId, versionId, req.user?.email))
   } catch (error) {
     const status = (error as Error & { status?: number }).status
     res.status(status ?? 500).json({ error: (error as Error).message })
@@ -55,7 +55,7 @@ export async function getDocumentVersions(req: Request, res: Response): Promise<
     // Free and Basic keep 30 and 90 days of history; Pro keeps all of it.
     const { limits } = await getPlanContext(userId)
     const since = limits.historyDays === null ? undefined : new Date(Date.now() - limits.historyDays * 24 * 60 * 60 * 1000).toISOString()
-    const versions = await documentModel.getDocumentVersions(id, userId, tab, since)
+    const versions = await documentModel.getDocumentVersions(id, userId, tab, since, req.user?.email)
     res.json(versions)
   } catch (error) {
     const status = (error as Error & { status?: number }).status
@@ -77,7 +77,7 @@ export async function createDocumentCheckpoint(req: Request, res: Response): Pro
     }
     const { reason, tabId } = req.body as { reason: string; tabId?: string }
     const doc = await documentModel.checkpointDocumentVersion(id, userId, reason)
-    if (hasTabBreaks(doc.content) && tabId) await documentTabModel.checkpointTab(doc, tabId, reason)
+    if (hasTabBreaks(doc.content) && tabId) await documentTabModel.checkpointTab(doc, tabId, reason, userId)
     res.status(201).json({ ok: true })
   } catch (error) {
     const status = (error as Error & { status?: number }).status
