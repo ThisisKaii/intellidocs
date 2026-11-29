@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { FolderIcon, GraduationCap, Loader2, X } from 'lucide-react'
 import type { FolderType } from '@/services/api'
 
@@ -29,7 +30,7 @@ export default function FolderCreateModal({
   error,
   userRole,
 }: FolderCreateModalProps): JSX.Element {
-  const canCreateClass = userRole === 'professor' || userRole === 'admin'
+  const canCreateClass = professorFeaturesEnabled && (userRole === 'professor' || userRole === 'admin')
   const [name, setName] = useState('')
   const [folderType, setFolderType] = useState<FolderType>('personal')
   const [classCode, setClassCode] = useState('')

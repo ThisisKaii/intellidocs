@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import {
   Sparkles,
   FileText,
@@ -165,7 +166,7 @@ function DriveSidebar({
             <DropdownMenuItem onClick={() => { onClose(); onCreateFolder() }} className="gap-2 py-2 cursor-pointer">
               <FolderIcon className="size-4 text-primary" /> New folder
             </DropdownMenuItem>
-            {onJoinClass && (
+            {onJoinClass && professorFeaturesEnabled && (
               <DropdownMenuItem onClick={() => { onClose(); onJoinClass() }} className="gap-2 py-2 cursor-pointer">
                 <GraduationCap className="size-4 text-primary" /> Join a class
               </DropdownMenuItem>
@@ -186,7 +187,7 @@ function DriveSidebar({
 
       {/* ── Main Navigation ───────────────────────── */}
       <nav className="flex flex-col px-3 gap-0.5">
-        {MAIN_NAV_ITEMS.map((item) => {
+        {MAIN_NAV_ITEMS.filter((item) => professorFeaturesEnabled || item.selectionType !== 'classes').map((item) => {
           const active = isNavActive(item)
           const Icon = item.icon
           const count = navCount(item)

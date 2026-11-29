@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { Link } from 'react-router-dom'
 import { BookOpenCheck, ChevronDown, FileUp, GraduationCap, Layers, ListChecks, PenLine, ShieldCheck, Sparkles, SpellCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -71,7 +72,9 @@ const FEATURES: Array<{ icon: LucideIcon; title: string; body: string }> = [
   { icon: FileUp, title: 'Opens Word and PDF files', body: 'Upload what you already have. Page breaks, tables, spacing and tab stops stay where they were.' },
   { icon: ListChecks, title: 'Learns how you like it', body: 'It notices your habits, like centering titles, and offers them next time with a confidence score.' },
   { icon: ShieldCheck, title: 'Saves as you go', body: 'Close the tab by accident and nothing is lost. Your papers stay private to you.' },
-  { icon: GraduationCap, title: 'Made for classes', body: 'Professors can set up a class, collect submissions and check papers against the required format.' },
+  professorFeaturesEnabled
+    ? { icon: GraduationCap, title: 'Made for classes', body: 'Professors can set up a class, collect submissions and check papers against the required format.' }
+    : { icon: GraduationCap, title: 'Built for students', body: 'Verified students get the thesis presets, so a capstone paper follows the school format from the first page.' },
 ]
 
 /** Plain-language feature cards. */

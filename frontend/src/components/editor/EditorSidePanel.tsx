@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import type { ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import { motion } from 'framer-motion'
@@ -181,7 +182,7 @@ export default function EditorSidePanel({
   onApplyPreset,
   feedback = null,
 }: EditorSidePanelProps): JSX.Element {
-  const showFeedback = hasFeedback(feedback)
+  const showFeedback = professorFeaturesEnabled && hasFeedback(feedback)
   const suggestionCount = scannerSuggestions.length + mlSuggestions.length
 
   const asideStyle = compact

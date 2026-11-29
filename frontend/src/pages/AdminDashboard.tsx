@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { api } from '../services/api'
@@ -502,7 +503,7 @@ export default function AdminDashboard(): JSX.Element {
                 }}
               >
                 <option value="all">All Roles</option>
-                <option value="professor">Professor</option>
+                {professorFeaturesEnabled && <option value="professor">Professor</option>}
                 <option value="student">Student</option>
               </select>
 
@@ -530,7 +531,7 @@ export default function AdminDashboard(): JSX.Element {
                 <CheckCircle2 style={{ width: '36px', height: '36px', color: 'var(--success)', margin: '0 auto 0.75rem' }} />
                 <p style={{ margin: 0, fontSize: '0.9375rem', fontWeight: 500 }}>No pending applications</p>
                 <p style={{ margin: '0.25rem 0 0', fontSize: '0.8125rem' }}>
-                  All Student and Professor verification requests have been reviewed.
+                  {professorFeaturesEnabled ? 'All Student and Professor verification requests have been reviewed.' : 'All student verification requests have been reviewed.'}
                 </p>
               </div>
             ) : (
@@ -881,7 +882,7 @@ export default function AdminDashboard(): JSX.Element {
                         >
                           <option value="">Override…</option>
                           <option value="student">Student</option>
-                          <option value="professor">Professor</option>
+                          {professorFeaturesEnabled && <option value="professor">Professor</option>}
                           <option value="admin">Administrator</option>
                         </select>
                       </td>

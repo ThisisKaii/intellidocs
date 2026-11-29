@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { AuthProvider } from './context/AuthContext'
 import { ImportProvider } from './context/ImportContext'
 import { ProtectedRoute, AdminRoute, ApprovedProfessorRoute } from './components/ProtectedRoute'
@@ -81,14 +82,16 @@ function App() {
             }
           />
 
-          <Route
-            path="/professor"
-            element={
-              <ApprovedProfessorRoute>
-                <ProfessorDashboard />
-              </ApprovedProfessorRoute>
-            }
-          />
+          {professorFeaturesEnabled && (
+            <Route
+              path="/professor"
+              element={
+                <ApprovedProfessorRoute>
+                  <ProfessorDashboard />
+                </ApprovedProfessorRoute>
+              }
+            />
+          )}
 
           <Route
             path="*"

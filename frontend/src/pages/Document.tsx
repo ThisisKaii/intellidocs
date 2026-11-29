@@ -1,4 +1,5 @@
 import { hasBodyText } from '@/lib/bodyText'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { feedbackBlock } from '@/lib/feedbackBlock'
 import { useEffect, useRef, useState, useCallback, useMemo, type ChangeEvent } from 'react'
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
@@ -3279,7 +3280,7 @@ export default function Document(): JSX.Element {
   // Professor feedback for this submission. Share-link and anonymous views have
   // none to show, and anyone who is not the owner or the reviewing professor gets 403.
   useEffect(() => {
-    if (!id || !user?.id || shareToken) {
+    if (!professorFeaturesEnabled || !id || !user?.id || shareToken) {
       setFeedback(null)
       return
     }

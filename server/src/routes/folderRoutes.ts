@@ -17,6 +17,7 @@ import {
   unenrollStudent,
 } from '../controllers/folderController'
 import { validateBody } from '../middleware/validate'
+import { requireProfessorFeatures } from '../middleware/featureGate'
 import { requireProfessorForClassFolder } from '../middleware/authMiddleware'
 import {
   createFolderSchema,
@@ -31,20 +32,20 @@ const router = Router()
 
 router.get('/', getFolders)
 router.post('/', validateBody(createFolderSchema), requireProfessorForClassFolder, createFolder)
-router.post('/join', validateBody(joinClassSchema), joinClass)
-router.post('/:id/join-code', regenerateJoinCode)
+router.post('/join', requireProfessorFeatures, validateBody(joinClassSchema), joinClass)
+router.post('/:id/join-code', requireProfessorFeatures, regenerateJoinCode)
 router.put('/:id', validateBody(updateFolderSchema), renameFolder)
 router.delete('/:id', deleteFolder)
 router.get('/:id/documents', getFolderDocuments)
 router.get('/:id/children', getFolderChildren)
 router.post('/:id/documents', validateBody(folderDocumentSchema), addDocumentToFolder)
-router.get('/:id/enrollments', getClassRoster)
-router.post('/:id/enrollments', validateBody(enrollStudentSchema), enrollStudent)
-router.delete('/:id/enrollments/:studentId', unenrollStudent)
+router.get('/:id/enrollments', requireProfessorFeatures, getClassRoster)
+router.post('/:id/enrollments', requireProfessorFeatures, validateBody(enrollStudentSchema), enrollStudent)
+router.delete('/:id/enrollments/:studentId', requireProfessorFeatures, unenrollStudent)
 /** A class's grading rubric: read by its professor and enrolled students, changed by its professor. */
-router.get('/:id/rubric', getClassRubric)
-router.put('/:id/rubric', validateBody(classRubricSchema), saveClassRubric)
+router.get('/:id/rubric', requireProfessorFeatures, getClassRubric)
+router.put('/:id/rubric', requireProfessorFeatures, validateBody(classRubricSchema), saveClassRubric)
 /** The signed-in student's grades on their submissions in this class. */
-router.get('/:id/my-grades', getMyClassGrades)
+router.get('/:id/my-grades', requireProfessorFeatures, getMyClassGrades)
 
 export default router

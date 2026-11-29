@@ -24,6 +24,7 @@ import billingRoutes from './routes/billingRoutes'
 import devReviewRoutes from './routes/devReviewRoutes'
 import mcpRouter from './mcp/mcpServer'
 import { authMiddleware, requireApprovedProfessor } from './middleware/authMiddleware'
+import { requireProfessorFeatures } from './middleware/featureGate'
 import { attachCollaboration } from './collaboration/yjsServer'
 
 const app = express()
@@ -59,7 +60,7 @@ app.use('/predictions', authMiddleware, predictionRoutes)
 app.use('/ai', authMiddleware, aiRoutes)
 app.use('/folders', authMiddleware, folderRoutes)
 app.use('/drive', driveRoutes)
-app.use('/professor', authMiddleware, requireApprovedProfessor, professorRoutes)
+app.use('/professor', requireProfessorFeatures, authMiddleware, requireApprovedProfessor, professorRoutes)
 app.use('/notifications', authMiddleware, notificationRoutes)
 app.use('/admin', adminRoutes)
 app.use('/formatting', authMiddleware, formattingRoutes)

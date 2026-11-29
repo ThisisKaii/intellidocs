@@ -8,6 +8,7 @@ import * as documentGenreController from '../controllers/documentGenreController
 import * as documentFeedbackController from '../controllers/documentFeedbackController'
 import * as documentTabController from '../controllers/documentTabController'
 import { validateBody, validateParams, validateQuery } from '../middleware/validate'
+import { requireProfessorFeatures } from '../middleware/featureGate'
 import {
   addTabSchema,
   createDocumentSchema,
@@ -96,9 +97,9 @@ router.delete('/:id/pin', validateParams(documentIdParamSchema), documentPinCont
 router.get('/:id', documentController.getDocument)
 
 /** The professor's grade, rubric and comments on a submission (its owner or the reviewing professor). */
-router.get('/:id/feedback', validateParams(documentIdParamSchema), documentFeedbackController.getFeedback)
+router.get('/:id/feedback', requireProfessorFeatures, validateParams(documentIdParamSchema), documentFeedbackController.getFeedback)
 /** The rubric this submission is graded with (its class's rubric, else the default). */
-router.get('/:id/rubric', validateParams(documentIdParamSchema), documentFeedbackController.getRubric)
+router.get('/:id/rubric', requireProfessorFeatures, validateParams(documentIdParamSchema), documentFeedbackController.getRubric)
 
 /** Genre partition for personalization: structural auto-detection and manual override. */
 router.post('/:id/genre/detect', validateParams(documentIdParamSchema), validateBody(detectGenreSchema), documentGenreController.detectGenre)

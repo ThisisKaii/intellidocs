@@ -1,3 +1,4 @@
+import { professorFeaturesEnabled } from '../utils/features'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
@@ -260,7 +261,7 @@ export async function getDocumentForUser(
     doc.user_id === userId ||
     (await hasShareAccess(id, userId, userEmail, 'view')) ||
     viaShareLink ||
-    (await professorCanReview(userId, id))
+    (professorFeaturesEnabled() && (await professorCanReview(userId, id)))
 
   if (!canRead) {
     const forbidden = new Error('You do not have access to this document') as Error & { status: number }
@@ -298,7 +299,7 @@ export async function getDocumentMetaForUser(
     doc.user_id === userId ||
     (await hasShareAccess(id, userId, userEmail, 'view')) ||
     viaShareLink ||
-    (await professorCanReview(userId, id))
+    (professorFeaturesEnabled() && (await professorCanReview(userId, id)))
   if (!canRead) {
     const forbidden = new Error('You do not have access to this document') as Error & { status: number }
     forbidden.status = 403

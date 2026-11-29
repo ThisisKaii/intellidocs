@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { useNavigate } from 'react-router-dom'
 import { Settings, LogOut, Sparkles, CreditCard, GraduationCap } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -84,7 +85,7 @@ export function UserMenu(): JSX.Element {
             <PlanBadge plan={user?.plan} />
           </button>
 
-          {user?.role === 'professor' && (
+          {professorFeaturesEnabled && user?.role === 'professor' && (
             <button
               role="menuitem"
               onClick={() => {

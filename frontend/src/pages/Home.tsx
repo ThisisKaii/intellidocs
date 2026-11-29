@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type DocumentRecord, type DriveFile, type FolderRecord, type FolderType, type StorageSummary, type UserPreset } from '@/services/api'
 import { useAuth } from '@/hooks/useAuth'
@@ -131,7 +132,7 @@ export default function HomePage(): JSX.Element {
     }
     if (initialView === 'trash') return { type: 'trash' }
     if (initialView === 'shared') return { type: 'shared' }
-    if (initialView === 'classes') return { type: 'classes' }
+    if (initialView === 'classes' && professorFeaturesEnabled) return { type: 'classes' }
     return { type: 'all' }
   })
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbEntry[]>(() => {
@@ -829,7 +830,7 @@ export default function HomePage(): JSX.Element {
         selection={selection}
         onCreate={handleCreateDocument}
         onCreateFolder={handleCreateFolder}
-        onJoinClass={() => setJoinClassOpen(true)}
+        onJoinClass={professorFeaturesEnabled ? () => setJoinClassOpen(true) : undefined}
         onSelectView={handleSelectView}
         onImportFromFile={() => setImportFileOpen(true)}
         onImportFromDrive={() => setDriveOpen(true)}
@@ -909,7 +910,7 @@ export default function HomePage(): JSX.Element {
         </header>
 
         {/* Pending Professor Notification Banner */}
-        {user?.verificationStatus === 'pending' && (user?.requestedRole === 'professor' || user?.role === 'professor') && (
+        {professorFeaturesEnabled && user?.verificationStatus === 'pending' && (user?.requestedRole === 'professor' || user?.role === 'professor') && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1038,7 +1039,7 @@ export default function HomePage(): JSX.Element {
                 : 'default'
             }
             onEnterCode={() => setJoinCodeOpen(true)}
-            onJoinClass={() => setJoinClassOpen(true)}
+            onJoinClass={professorFeaturesEnabled ? () => setJoinClassOpen(true) : undefined}
             documents={visibleDocuments}
             folders={visibleFolders}
             loading={loading}

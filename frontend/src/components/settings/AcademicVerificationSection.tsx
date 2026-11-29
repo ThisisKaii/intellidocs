@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { professorFeaturesEnabled } from '@/lib/features'
 import { AlertTriangle, BookOpen, Check, GraduationCap, HardDrive, Loader2, Sparkles, Upload } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { api } from '@/services/api'
@@ -149,7 +150,7 @@ export function AcademicVerificationSection({
           Academic verification
         </h2>
         <p className="mb-4 text-xs text-muted-foreground text-pretty">
-          New accounts start on the basic tier. Verify as a student or professor to raise your storage and unlock academic tools. An administrator reviews every application.
+          New accounts start on the basic tier. {professorFeaturesEnabled ? 'Verify as a student or professor to raise your storage and unlock academic tools.' : 'Verify as a student to raise your storage and unlock the thesis presets.'} An administrator reviews every application.
         </p>
         <p className="mb-4 flex items-center gap-2 text-sm">
           <HardDrive className="size-4 text-muted-foreground" strokeWidth={1.75} />
@@ -165,7 +166,7 @@ export function AcademicVerificationSection({
           </p>
         ) : !isVerifiedAcademic || role === 'student' ? (
           <div role="radiogroup" aria-label="Role to apply for" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {(['student', 'professor'] as const).map((option) => {
+            {(professorFeaturesEnabled ? (['student', 'professor'] as const) : (['student'] as const)).map((option) => {
               const perks = ROLE_PERKS[option]
               const disabled = option === 'student' && !studentAvailable
               const selected = choice === option && !disabled
@@ -198,7 +199,7 @@ export function AcademicVerificationSection({
         )}
       </section>
 
-      {(choice === 'professor' || !studentAvailable) && pendingRole !== 'student' && (
+      {professorFeaturesEnabled && (choice === 'professor' || !studentAvailable) && pendingRole !== 'student' && (
         <FacultyApplicationSection role={role} verificationStatus={verificationStatus} requestedRole={requestedRole} />
       )}
     </div>

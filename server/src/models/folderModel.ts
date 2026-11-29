@@ -1,3 +1,4 @@
+import { professorFeaturesEnabled } from '../utils/features'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
 import { ClassEnrollment, ClassRubric, Document, Folder, FolderType, StudentClassGrade } from '../types/index'
@@ -108,6 +109,7 @@ export async function canReadFolder(userId: string, folderId: string): Promise<b
     .maybeSingle()
 
   if (!ownedError && owned) return true
+  if (!professorFeaturesEnabled()) return false
 
   const { data: enrolled, error: enrolledError } = await supabase
     .from('class_enrollments')
@@ -211,6 +213,17 @@ async function getClassFolderStats(
  * submission counts so the UI can badge them without extra round-trips.
  */
 export async function getFolders(userId: string): Promise<Folder[]> {
+  if (!professorFeaturesEnabled()) {
+    // Classes are switched off: only the user's own folders, without any class folder they made.
+    const { data, error } = await supabase
+      .from('folders')
+      .select('*')
+      .eq('user_id', userId)
+      .is('parent_id', null)
+      .order('created_at', { ascending: true })
+    if (error) throw new Error(`Failed to get folders: ${error.message}`)
+    return (data ?? []).filter((folder: Folder) => folder.folder_type !== 'class')
+  }
   const memberFolderIds = await enrolledFolderIds(userId)
   const filter = memberFolderIds.length
     ? `user_id.eq.${userId},folder_id.in.(${memberFolderIds.join(',')})`
@@ -521,6 +534,7 @@ export async function assignDocumentToFolder(
 ): Promise<Folder | null> {
   await requireDocument(userId, documentId)
   if (!(await getOwnedFolder(userId, folderId))) {
+    if (!professorFeaturesEnabled()) throw Object.assign(new Error('Folder not found'), { status: 404 })
     // Not the user's folder: a student enrolled in this class hands the document in.
     return submitDocumentToClass(userId, documentId, folderId)
   }
