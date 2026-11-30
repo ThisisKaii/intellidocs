@@ -78,3 +78,14 @@ export const loginCodeVerifySchema = z.object({
   code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
   rememberDevice: z.boolean().optional(),
 })
+
+/** Confirm a new email sign-up with the code it was sent. */
+export const confirmAccountSchema = z.object({
+  email: z.string().trim().email('A valid email is required'),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+})
+
+/** Send a new sign-up confirmation code. */
+export const resendConfirmationSchema = z.object({
+  email: z.string().trim().email('A valid email is required'),
+})

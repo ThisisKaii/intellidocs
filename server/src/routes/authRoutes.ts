@@ -5,16 +5,21 @@ import { uploadAvatar, deleteAvatar } from '../controllers/avatarController'
 import { avatarUpload } from '../middleware/avatarUpload'
 import { studyLoadUpload, facultyIdUpload } from '../middleware/studyLoadUpload'
 import { authMiddleware, authMiddlewareBeforeLoginCode } from '../middleware/authMiddleware'
+import { confirmNewAccount, resendAccountConfirmation } from '../controllers/accountConfirmationController'
 import { forgetDevices, getTrustedDevices, startLoginCode, verifyLoginCode } from '../controllers/loginCodeController'
 import { authArcjet, signupArcjet } from '../middleware/arcjet'
 import { validateBody } from '../middleware/validate'
-import { authBodySchema, registerSchema, googleAuthSchema, updateProfileSchema, applyProfessorSchema, applyStudentSchema, changePasswordSchema, deleteAccountSchema, loginCodeStartSchema, loginCodeVerifySchema } from '../../schemas/authSchemas'
+import { authBodySchema, registerSchema, googleAuthSchema, updateProfileSchema, applyProfessorSchema, applyStudentSchema, changePasswordSchema, deleteAccountSchema, loginCodeStartSchema, loginCodeVerifySchema, confirmAccountSchema, resendConfirmationSchema } from '../../schemas/authSchemas'
 
 const router = Router()
 
 router.post('/login', authArcjet, validateBody(authBodySchema), login)
 
 router.post('/register', signupArcjet, validateBody(registerSchema), register)
+
+/** A new email sign-up confirms its address with a code before it can sign in (Google sign-ups skip this). */
+router.post('/confirm-account', authArcjet, validateBody(confirmAccountSchema), confirmNewAccount)
+router.post('/confirm-account/resend', authArcjet, validateBody(resendConfirmationSchema), resendAccountConfirmation)
 
 /** The email-code step of a sign-in on a device that is not remembered (password or Google). */
 router.post('/login-code/start', authArcjet, authMiddlewareBeforeLoginCode, validateBody(loginCodeStartSchema), startLoginCode)

@@ -322,6 +322,9 @@ export interface ApplicationStatusResponse {
 interface RegisterResponse {
   user: User
   message: string
+  /** True when the new account must confirm its email with a code before signing in. */
+  confirmationRequired?: boolean
+  email?: string
 }
 
 interface UpdateDocumentRequest {
@@ -1213,6 +1216,20 @@ export interface TrustedDeviceRecord {
   expires_at: string
 }
 
+/** POST to a public auth route (no session), returning its JSON or throwing its error message. */
+async function postPublic<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error('Network error: unable to reach the server.')
+  })
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string }
+  if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}: Request failed`)
+  return data
+}
+
 /** POST to a login-code route with an explicit token (the session is not stored until the step passes). */
 async function postLoginCode<T>(path: string, accessToken: string, body: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}/auth/login-code/${path}`, {
@@ -1318,8 +1335,11 @@ async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> 
       continue
     }
 
-    const err = new Error(errorMessage) as Error & { status?: number }
+    // The server's error code and body travel with the error, e.g. login's `account_unconfirmed`.
+    const err = new Error(errorMessage) as Error & { status?: number; code?: string; data?: unknown }
     err.status = response.status
+    err.code = errorCode
+    try { err.data = JSON.parse(rawBody) } catch { /* not JSON */ }
     throw err
   }
 
@@ -1372,6 +1392,12 @@ export const api = {
   },
 
   auth: {
+    /** Confirm a new email sign-up with the code it was sent (no session yet). */
+    confirmAccount: (email: string, code: string): Promise<{ confirmed: boolean; deviceToken: string | null }> =>
+      postPublic('auth/confirm-account', { email, code }),
+    /** Send the sign-up confirmation code again. */
+    resendConfirmation: (email: string): Promise<{ sent: boolean; resendIn: number }> =>
+      postPublic('auth/confirm-account/resend', { email }),
     /** The emailed-code step of a sign-in on a device that is not remembered. */
     loginCode: {
       start: (accessToken: string, resend = false): Promise<LoginCodeStart> =>

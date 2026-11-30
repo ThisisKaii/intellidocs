@@ -26,19 +26,29 @@ function hashCode(code: string): string {
 const codeKey = (sessionId: string): string => `login:code:${sessionId}`
 const verifiedKey = (sessionId: string): string => `login:verified:${sessionId}`
 
-/** Make a new 6-digit code for a sign-in, replacing any earlier one. Returns the code to email. */
-export async function createLoginCode(sessionId: string, now = Date.now()): Promise<string> {
+/** Make a new 6-digit code stored under `key`, replacing any earlier one. Returns the code to email. */
+export async function createCode(key: string, now = Date.now()): Promise<string> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   const stored: StoredCode = { hash: hashCode(code), attempts: 0, sentAt: now }
   const client = await getRedisClient()
-  await client.set(codeKey(sessionId), JSON.stringify(stored), { EX: LOGIN_CODE_TTL_SECONDS })
+  await client.set(key, JSON.stringify(stored), { EX: LOGIN_CODE_TTL_SECONDS })
   return code
 }
 
+/** Make a new 6-digit code for a sign-in, replacing any earlier one. Returns the code to email. */
+export function createLoginCode(sessionId: string, now = Date.now()): Promise<string> {
+  return createCode(codeKey(sessionId), now)
+}
+
 /** Whether an unexpired code exists for this sign-in, and the seconds until another may be sent. */
-export async function loginCodeState(sessionId: string, now = Date.now()): Promise<{ exists: boolean; resendIn: number }> {
+export function loginCodeState(sessionId: string, now = Date.now()): Promise<{ exists: boolean; resendIn: number }> {
+  return codeState(codeKey(sessionId), now)
+}
+
+/** Whether an unexpired code exists under `key`, and the seconds until another may be sent. */
+export async function codeState(key: string, now = Date.now()): Promise<{ exists: boolean; resendIn: number }> {
   const client = await getRedisClient()
-  const raw = await client.get(codeKey(sessionId))
+  const raw = await client.get(key)
   if (!raw) return { exists: false, resendIn: 0 }
   const stored = JSON.parse(raw) as StoredCode
   const elapsed = Math.floor((now - stored.sentAt) / 1000)
@@ -49,9 +59,13 @@ export async function loginCodeState(sessionId: string, now = Date.now()): Promi
 export type CodeCheck = 'ok' | 'wrong' | 'expired' | 'too_many'
 
 /** Check a code for a sign-in. A correct code is used up; too many wrong ones void it. */
-export async function checkLoginCode(sessionId: string, code: string): Promise<CodeCheck> {
+export function checkLoginCode(sessionId: string, code: string): Promise<CodeCheck> {
+  return checkCode(codeKey(sessionId), code)
+}
+
+/** Check a code stored under `key`. A correct code is used up; too many wrong ones void it. */
+export async function checkCode(key: string, code: string): Promise<CodeCheck> {
   const client = await getRedisClient()
-  const key = codeKey(sessionId)
   const raw = await client.get(key)
   if (!raw) return 'expired'
   const stored = JSON.parse(raw) as StoredCode
@@ -89,4 +103,21 @@ export async function isSessionVerified(sessionId: string, now = Date.now()): Pr
 /** Tests only: forget the in-process cache. */
 export function resetLoginCodeCache(): void {
   verifiedCache.clear()
+}
+
+/** Where the confirmation code of a new email sign-up is kept. */
+export function signupCodeKey(email: string): string {
+  return `signup:code:${email.trim().toLowerCase()}`
+}
+
+/** Remember which account an email sign-up confirmation belongs to (a week is plenty). */
+export async function rememberSignup(email: string, userId: string): Promise<void> {
+  const client = await getRedisClient()
+  await client.set(`signup:user:${email.trim().toLowerCase()}`, userId, { EX: 7 * 24 * 60 * 60 })
+}
+
+/** The account waiting for confirmation under this email, or null. */
+export async function signupUserId(email: string): Promise<string | null> {
+  const client = await getRedisClient()
+  return client.get(`signup:user:${email.trim().toLowerCase()}`)
 }

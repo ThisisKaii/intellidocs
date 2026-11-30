@@ -6,6 +6,7 @@ import { LogoMark } from '../components/Logo'
 import { AuthShell } from '../components/AuthShell'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../services/api'
+import { AccountConfirmation } from '../components/AccountConfirmation'
 
 /**
  * Shared styles for a password input with a reveal button on the right.
@@ -49,6 +50,8 @@ const revealButtonStyle: React.CSSProperties = {
 function Register(): JSX.Element {
   const navigate = useNavigate()
   const { loginWithGoogle } = useAuth()
+  // Set after creating an account: its email must be confirmed with a code before the first sign-in.
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(null)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -88,9 +91,13 @@ function Register(): JSX.Element {
     setLoading(true)
 
     try {
-      await api.auth.register(email, password, firstName.trim(), lastName.trim())
-      // No automatic sign-in: the new account signs in, and verifies this device, like any other.
-      navigate('/login', { replace: true, state: { notice: 'Account created. Sign in to continue; we will email you a code to verify this device.' } })
+      const created = await api.auth.register(email, password, firstName.trim(), lastName.trim())
+      // No automatic sign-in. With email set up, the new account first confirms its address.
+      if (created.confirmationRequired) {
+        setConfirmEmail(created.email ?? email)
+        return
+      }
+      navigate('/login', { replace: true, state: { notice: 'Account created. Sign in to continue.' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     } finally {
@@ -145,6 +152,18 @@ function Register(): JSX.Element {
 
   function onBlur(e: React.FocusEvent<HTMLInputElement>) {
     e.currentTarget.style.boxShadow = '0px 0px 0px 1px var(--border-shadow)'
+  }
+
+  if (confirmEmail) {
+    return (
+      <AuthShell>
+        <AccountConfirmation
+          email={confirmEmail}
+          onConfirmed={() => navigate('/login', { replace: true, state: { notice: 'Account confirmed. Sign in to continue.' } })}
+          onCancel={() => setConfirmEmail(null)}
+        />
+      </AuthShell>
+    )
   }
 
   return (

@@ -38,11 +38,13 @@ export async function registerUser(
   password: string,
   firstName: string,
   lastName: string,
+  /** True when the account must confirm its email (with a code) before it can sign in. */
+  needsConfirmation = false,
 ): Promise<{ user: User | null; error: string | null }> {
   const { data, error } = await sessionClient().auth.signUp({
     email,
     password,
-    options: { data: namesMetadata(firstName, lastName) },
+    options: { data: { ...namesMetadata(firstName, lastName), ...(needsConfirmation ? { account_confirmed: false } : {}) } },
   })
   return { user: data.user ?? null, error: error?.message ?? null }
 }
@@ -96,6 +98,20 @@ export async function updateOwnProfile(
   })
   if (error || !data.user) return null
   return readAccountNames(data.user.user_metadata)
+}
+
+/** Mark an email sign-up as confirmed, so it may sign in. Returns false if Supabase refused. */
+export async function confirmAccount(userId: string): Promise<boolean> {
+  const { data: existing } = await supabase.auth.admin.getUserById(userId)
+  const metadata = { ...(existing?.user?.user_metadata ?? {}), account_confirmed: true }
+  const { error } = await supabase.auth.admin.updateUserById(userId, { user_metadata: metadata })
+  return !error
+}
+
+/** The email of an account (null when unknown), for sending its confirmation code again. */
+export async function accountEmail(userId: string): Promise<string | null> {
+  const { data } = await supabase.auth.admin.getUserById(userId)
+  return data?.user?.email ?? null
 }
 
 /**

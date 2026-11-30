@@ -11,6 +11,8 @@ import * as accountModel from '../models/accountModel'
 import type { ChangePasswordBody, DeleteAccountBody, RegisterBody, UpdateProfileBody } from '../../schemas/authSchemas'
 import { readAccountNames } from '../utils/accountNames'
 import { AuthenticatedRequest } from '../types/express'
+import { loginCodeAvailable } from '../skills/sendLoginCode'
+import { sendSignupCode } from '../skills/sendSignupCode'
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_KEY!)
 
@@ -28,7 +30,9 @@ export async function register(req: Request, res: Response): Promise<void> {
   try {
     const { email, password, first_name, last_name } = req.body as RegisterBody
 
-    const { user, error } = await registerUser(email, password, first_name, last_name)
+    // With email set up, a new account confirms its address with a code before it can sign in.
+    const needsConfirmation = loginCodeAvailable()
+    const { user, error } = await registerUser(email, password, first_name, last_name, needsConfirmation)
 
     if (error) {
       res.status(400).json({ error })
@@ -41,11 +45,14 @@ export async function register(req: Request, res: Response): Promise<void> {
 
       // Resolve any document shares that were pending on this email.
       await resolvePendingShares(user.id, email)
+      if (needsConfirmation) await sendSignupCode(email, user.id, true)
     }
 
     res.status(201).json({
       user,
-      message: 'User registered successfully',
+      confirmationRequired: Boolean(user && needsConfirmation),
+      email,
+      message: needsConfirmation ? 'Check your email for a confirmation code.' : 'User registered successfully',
     })
   } catch {
     res.status(500).json({ error: 'Registration failed.' })
@@ -68,6 +75,15 @@ export async function login(req: Request, res: Response): Promise<void> {
     if (error) {
       res.status(400).json({ error: error.message })
       return
+    }
+
+    // An email sign-up that has not confirmed its address yet: send a code and ask for it first.
+    if (data.user.user_metadata?.account_confirmed === false) {
+      const resendIn = loginCodeAvailable() ? await sendSignupCode(email, data.user.id).catch(() => 30) : 0
+      if (loginCodeAvailable()) {
+        res.status(403).json({ error: 'Confirm your email first. We sent you a code.', code: 'account_unconfirmed', email, resendIn })
+        return
+      }
     }
 
     // Fetch the user profile to get role and verification status

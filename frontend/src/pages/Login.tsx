@@ -6,6 +6,7 @@ import { LogoMark } from '../components/Logo'
 import { AuthShell } from '../components/AuthShell'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../services/api'
+import { AccountConfirmation } from '../components/AccountConfirmation'
 import { supabase } from '../lib/supabase'
 import { needsMfaChallenge } from '../lib/mfa'
 import { MfaChallenge } from '../components/MfaChallenge'
@@ -27,9 +28,12 @@ function Login(): JSX.Element {
   const [pendingLogin, setPendingLogin] = useState<LoginResult | null>(null)
   // Set when this device is not recognised and the emailed code is still needed.
   const [codeStep, setCodeStep] = useState<{ response: LoginResult; accessToken: string; refreshToken: string; sentTo: string; resendIn: number } | null>(null)
+  // Set when the account was created with email but its address is not confirmed yet.
+  const [confirmStep, setConfirmStep] = useState<{ email: string; resendIn: number } | null>(null)
+  const [confirmedNotice, setConfirmedNotice] = useState('')
   // A message carried from another page, e.g. "Account created" after registering.
   const location = useLocation()
-  const notice = (location.state as { notice?: string } | null)?.notice ?? ''
+  const notice = confirmedNotice || ((location.state as { notice?: string } | null)?.notice ?? '')
 
   /**
    * After the password (and any authenticator code): an unrecognised device must enter the
@@ -127,6 +131,11 @@ function Login(): JSX.Element {
       }
       await continueSignIn(response, response.session.access_token, response.session.refresh_token)
     } catch (err) {
+      const failure = err as Error & { code?: string; data?: { email?: string; resendIn?: number } }
+      if (failure.code === 'account_unconfirmed') {
+        setConfirmStep({ email: failure.data?.email ?? email, resendIn: failure.data?.resendIn ?? 30 })
+        return
+      }
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {
       setLoading(false)
@@ -139,6 +148,19 @@ function Login(): JSX.Element {
 
   function handlePasswordChange(event: ChangeEvent<HTMLInputElement>) {
     setPassword(event.target.value)
+  }
+
+  if (confirmStep) {
+    return (
+      <AuthShell>
+        <AccountConfirmation
+          email={confirmStep.email}
+          resendIn={confirmStep.resendIn}
+          onConfirmed={() => { setConfirmStep(null); setConfirmedNotice('Account confirmed. Sign in to continue.') }}
+          onCancel={() => setConfirmStep(null)}
+        />
+      </AuthShell>
+    )
   }
 
   if (codeStep) {
