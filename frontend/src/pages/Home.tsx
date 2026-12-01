@@ -1193,9 +1193,11 @@ export default function HomePage(): JSX.Element {
             <DropdownMenuItem onClick={handleCreateFolder} className="gap-2 py-2.5 cursor-pointer">
               <FolderIcon className="size-4 text-primary" /> New folder
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setJoinClassOpen(true)} className="gap-2 py-2.5 cursor-pointer">
-              <GraduationCap className="size-4 text-primary" /> Join a class
-            </DropdownMenuItem>
+            {professorFeaturesEnabled && (
+              <DropdownMenuItem onClick={() => setJoinClassOpen(true)} className="gap-2 py-2.5 cursor-pointer">
+                <GraduationCap className="size-4 text-primary" /> Join a class
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={() => setJoinCodeOpen(true)} className="gap-2 py-2.5 cursor-pointer">
               <KeyRound className="size-4 text-primary" /> Enter a share code
             </DropdownMenuItem>

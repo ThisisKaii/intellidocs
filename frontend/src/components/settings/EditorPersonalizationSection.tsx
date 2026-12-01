@@ -156,7 +156,7 @@ export function EditorPersonalizationSection(): JSX.Element {
           </label>
           <p className="text-xs text-muted-foreground mb-3">
             Export your learned formatting rules and custom dictionary as a portable file, or import
-            a profile shared by a professor or teammate.
+            a profile shared by another user.
           </p>
           <div className="flex flex-wrap gap-2">
             <button

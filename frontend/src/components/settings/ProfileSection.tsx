@@ -184,7 +184,7 @@ export function ProfileSection({ userDisplayName, userFirstName, userLastName, e
             />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground -mt-2">Shown to your professors and to people you share documents with.</p>
+        <p className="text-xs text-muted-foreground -mt-2">Shown to people you share documents with.</p>
 
         {feedback && (
           <p role={feedback.ok ? 'status' : 'alert'} className={`text-sm flex items-center gap-1.5 ${feedback.ok ? 'text-green-600' : 'text-destructive'}`}>
