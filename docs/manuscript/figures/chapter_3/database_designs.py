@@ -26,6 +26,11 @@ FILL = "#cfe2f3"
 ROW = 19
 HEAD = 26
 SCHEMA = load_schema()
+# The professor workflow is hidden in the app: its columns are left out of the figures.
+HIDDEN = {"folders": {"folder_type", "class_code", "academic_term", "join_code", "source_class_name", "rubric"},
+          "user_profiles": {"faculty_id"}}
+for _table, _cols in HIDDEN.items():
+    SCHEMA[_table] = [r for r in SCHEMA[_table] if r[0] not in _cols]
 # Supabase's own auth.users, as the app reads it.
 SCHEMA["users"] = [("id", "uuid", "PK"), ("email", "varchar", ""), ("phone", "text", ""),
                    ("created_at", "timestamptz", ""), ("last_sign_in_at", "timestamptz", "")]
@@ -127,6 +132,7 @@ def supabase_accounts() -> tuple[Canvas, float, float]:
     notes = table_box(c, "notifications", 800, 230)
     personal = table_box(c, "personalization_settings", 420, 260)
     reports = table_box(c, "reports", 420, 420)
+    devices = table_box(c, "trusted_devices", 800, 420)
     link(c, profiles, "role_id", roles, "role_id")
     link(c, profiles, "user_id", users, "id", via=380)
     link(c, profiles, "decided_by", users, "id", via=395)
@@ -134,7 +140,8 @@ def supabase_accounts() -> tuple[Canvas, float, float]:
     link(c, notes, "user_id", users, "id", via=760)
     link(c, personal, "user_id", users, "id")
     link(c, reports, "generated_by", users, "id", via=400)
-    return c, 1130, 590
+    link(c, devices, "user_id", users, "id", via=780)
+    return c, 1130, max(590, devices.y + devices.h + 40)
 
 
 def supabase_documents() -> tuple[Canvas, float, float]:
@@ -145,17 +152,16 @@ def supabase_documents() -> tuple[Canvas, float, float]:
     versions = table_box(c, "document_versions", 40, 460, 270)
     images = table_box(c, "stored_images", 40, 860, 270)
     shares = table_box(c, "document_shares", 760, 40, 280)
-    comments = table_box(c, "document_comments", 760, 220, 280)
-    pins = table_box(c, "document_pins", 760, 380, 280)
-    opens = table_box(c, "document_opens", 760, 490, 280)
+    pins = table_box(c, "document_pins", 760, 230, 280)
+    opens = table_box(c, "document_opens", 760, 360, 280)
     folders = table_box(c, "folders", 760, 640, 280)
     fdocs = table_box(c, "folder_documents", 360, 760, 300)
     link(c, docs, "user_id", users, "id")
     link(c, tabs, "document_id", docs, "id")
     link(c, versions, "document_id", docs, "id", via=335)
     link(c, images, "document_id", docs, "id", via=345)
-    for box in (shares, comments, pins, opens):
-        link(c, box, "document_id", docs, "id", via=700 + [shares, comments, pins, opens].index(box) * 12)
+    for box in (shares, pins, opens):
+        link(c, box, "document_id", docs, "id", via=700 + [shares, pins, opens].index(box) * 12)
     link(c, fdocs, "document_id", docs, "id", via=690)
     link(c, fdocs, "folder_id", folders, "folder_id")
     link(c, folders, "parent_id", folders, "folder_id", via=1080)
@@ -228,8 +234,15 @@ REDIS = [
         ("drive:import:jobs:{user}", "List", "a user's import job ids", "1 hour"),
         ("drive:import:queue", "List", "job ids waiting to be converted", "1 hour"),
     ]),
+    ("Sign-in, plans and Drive", [
+        ("login:code:{session}", "String (JSON)", "hashed sign-in code of a new device, tries", "10 minutes"),
+        ("signup:code:{email}", "String (JSON)", "hashed confirmation code of a new account", "10 minutes"),
+        ("login:verified:{session}", "String", "a sign-in that passed its code", "30 days"),
+        ("usage:{kind}:{user}:{week}", "Counter", "use of a weekly plan limit", "8 days"),
+        ("drive:saved:{user}:{document}", "String", "the Drive file a document was saved to", "none"),
+    ]),
     ("Abuse limits", [
-        ("join-code:{user}", "Counter", "share and class code attempts (10 allowed)", "15 minutes"),
+        ("join-code:{user}", "Counter", "share code attempts (10 allowed)", "15 minutes"),
         ("web-check:{user}", "Counter", "online originality checks (10 allowed)", "1 hour"),
     ]),
 ]
@@ -303,7 +316,7 @@ def main() -> None:
     args = parser.parse_args()
     figures = {
         "db_supabase_accounts": supabase_accounts(), "db_supabase_documents": supabase_documents(),
-        "db_supabase_classes": supabase_classes(), "db_supabase_learning": supabase_learning(),
+        "db_supabase_learning": supabase_learning(),
         "db_redis": redis_design(), "db_duckdb": duckdb_design(),
     }
     from playwright.sync_api import sync_playwright

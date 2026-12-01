@@ -36,13 +36,12 @@ A: dict[str, list[str]] = {
     "users": ["id (PK)", "email", "phone", "created_at", "last_sign_in_at"],
     "roles": ["role_id (PK)", "role_name"],
     "user_profiles": ["id (PK)", "user_id (FK)", "role_id (FK)", "decided_by (FK)", "display_name",
-                      "verification_status", "requested_role", "faculty_id", "student_id", "plan"],
+                      "verification_status", "requested_role", "student_id", "plan", "plan_renews_at"],
     "documents": ["id (PK)", "user_id (FK)", "formatting_preset", "title", "content", "content_json",
                   "page_size", "margins", "genre", "page_layout", "is_deleted", "created_at"],
-    "folders": ["folder_id (PK)", "user_id (FK)", "parent_id (FK)", "name", "folder_type", "class_code",
-                "academic_term", "join_code", "created_at"],
+    "folders": ["folder_id (PK)", "user_id (FK)", "parent_id (FK)", "name", "created_at", "updated_at"],
     "folder_documents": ["folder_id (PK, FK)", "document_id (PK, FK)", "added_at"],
-    "class_enrollments": ["folder_id (PK, FK)", "student_id (PK, FK)", "enrolled_at"],
+    "trusted_devices": ["id (PK)", "user_id (FK)", "token_hash", "label", "last_used_at", "expires_at"],
     "google_tokens": ["id (PK)", "user_id (FK)", "access_token", "refresh_token", "expiry_date", "updated_at"],
     "notifications": ["notification_id (PK)", "user_id (FK)", "type", "title", "message", "read", "created_at"],
     "reports": ["report_id (PK)", "generated_by (FK)", "report_type", "parameters", "file_path", "generated_at"],
@@ -57,22 +56,14 @@ A: dict[str, list[str]] = {
     "suggestion_feedback": ["feedback_id (PK)", "suggestion_id (FK)", "user_id (FK)", "decision", "decided_at"],
     "grammar_issues": ["issue_id (PK)", "document_id (FK)", "user_id (FK)", "issue_type", "original_text",
                        "suggestion_text", "resolved_at", "created_at"],
-    "plagiarism_scans": ["scan_id (PK)", "document_id (FK)", "user_id (FK)", "folder_id (FK)",
-                         "overall_originality_score", "peer_similarity_score", "external_similarity_score",
-                         "scope", "scan_status"],
-    "plagiarism_matches": ["match_id (PK)", "scan_id (FK)", "matched_document_id (FK)", "matched_student_id (FK)",
-                           "matched_folder_id (FK)", "similarity_score", "match_type", "match_severity", "flagged_text"],
     "formatting_presets": ["id (PK)", "key", "name", "description", "rules", "is_system", "created_at"],
     "user_presets": ["preset_id (PK)", "user_id (FK)", "key", "base_key", "name", "rules", "version", "blueprint", "created_at"],
     "document_tabs": ["tab_id (PK)", "document_id (FK)", "position", "title", "content_json", "page_count",
                       "word_count", "outline"],
     "document_versions": ["version_id (PK)", "document_id (FK)", "user_id (FK)", "tab_id", "version_number",
-                          "title", "content_json", "reason", "created_at"],
+                          "title", "content_json", "reason", "edited_by (FK)", "contributors", "created_at"],
     "document_shares": ["share_id (PK)", "document_id (FK)", "owner_id (FK)", "shared_with (FK)", "permission",
                         "pending_email", "shared_at"],
-    "document_comments": ["comment_id (PK)", "document_id (FK)", "user_id (FK)", "highlighted_text", "comment", "created_at"],
-    "document_reviews": ["review_id (PK)", "document_id (FK)", "reviewer_id (FK)", "student_id (FK)", "grade",
-                         "status", "notes", "rubric", "reviewed_at"],
     "stored_images": ["path (PK)", "user_id (FK)", "document_id (FK)", "bytes", "backend", "created_at"],
     "document_embeddings": ["embedding_id (PK)", "document_id (FK)", "user_id (FK)", "folder_id (FK)",
                             "paragraph_index", "paragraph_text", "embedding", "char_start", "char_end"],
@@ -298,23 +289,16 @@ def build() -> tuple[float, float]:
     fd = entity("folder_documents", 2150, 420)
     line([(2150, pb), (2150, fd.top)])
     hanging_attributes(fd)
-    # Folders nest (above), and enroll students in a class (below).
+    # Folders nest inside folders.
     l, r, _, _ = diamond("contains", 2380, 140, 58, 34)
     line([(folders.left + 20, folders.top), (folders.left + 20, 140), (r, 140)])
     card(folders.left + 32, folders.top - 14, "1")
     line([(l, 140), (2290, 140), (2290, 88), (folders.x + 40, 88), (folders.x + 40, folders.top)])
     card(folders.x + 52, folders.top - 14, "N")
-    _, _, et, eb = diamond("enrolls", folders.x, 470, 56, 34)
-    line([(folders.x, folders.bottom), (folders.x, et)])
-    card(folders.x + 12, folders.bottom + 14, "1")
-    ce = entity("class_enrollments", folders.x, 600)
-    line([(folders.x, eb), (folders.x, ce.top)])
-    card(folders.x + 12, ce.top - 14, "N")
-    hanging_attributes(ce)
 
     # ── users' children: a first row, then a second row reached down the left edge ────────────────
     bus1, row1 = 780, 960
-    kids1 = [("google_tokens", "authorizes", "1"), ("notifications", "receives", "N"), ("reports", "generates", "N"),
+    kids1 = [("trusted_devices", "remembers", "N"), ("google_tokens", "authorizes", "1"), ("notifications", "receives", "N"), ("reports", "generates", "N"),
              ("format_bindings", "defines", "N"), ("personalization_settings", "customizes", "N"),
              ("prediction_feedback", "gives", "N"), ("formatting_actions", "performs", "N")]
     xs1 = row_positions([k[0] for k in kids1], 90)
@@ -327,16 +311,12 @@ def build() -> tuple[float, float]:
     end = grandchild(s1, last, "answered by", "suggestion_feedback")
     gx = max(end + 40, 790)
     child(bus2, gx, "has", row2, "grammar_issues")
-    px = gx + 260
-    _, s2, last = child(bus2, px, "runs", row2, "plagiarism_scans")
-    grandchild(s2, last, "finds", "plagiarism_matches")
-    line([(50, bus1), (50, bus2), (px, bus2)])
+    line([(50, bus1), (50, bus2), (gx, bus2)])
 
     # ── documents' children: a first row, then a second row reached down the right edge ────────────
     dbus1 = 830
     dkids = [("formatting_presets", "follows", "N", "1"), ("document_tabs", "divided into", "1", "N"),
              ("document_versions", "saved as", "1", "N"), ("document_shares", "shared through", "1", "N"),
-             ("document_comments", "receives", "1", "N"), ("document_reviews", "graded in", "1", "N"),
              ("stored_images", "contains", "1", "N"), ("document_embeddings", "indexed as", "1", "N")]
     dxs = row_positions([k[0] for k in dkids], xs1[-1] + column_width(kids1[-1][0]) / 2 + 50)
     line([(docs.x, docs.bottom), (docs.x, dbus1), (dxs[-1], dbus1)])

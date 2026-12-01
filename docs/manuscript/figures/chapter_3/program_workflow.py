@@ -55,20 +55,21 @@ class Role:
 
 ROLES = [
     Role("student", "register", "View Dashboard", [
-        (["Manage Folders", "and Classes"], [["Create, rename, move;", "join a class with a code"]]),
+        (["Manage", "Folders"], [["Create, rename,", "move documents"]]),
         (["Import", "Document"], [["Convert .docx or PDF", "(file or Google Drive)"]]),
         (["Create or Open", "Document"], [["Edit with formatting", "suggestions, grammar", "checks, AI assistant"],
-                                          ["Autosave and", "version history"]]),
+                                          ["Autosave, version", "history and", "snapshots"]]),
         (["Share", "Document"], [["Invite by email, link", "or code; edit together", "in real time"]]),
         (["Check", "Originality"], [["Against own documents", "and web sources"]]),
-        (["Settings"], [["Profile, password,", "two-factor, verification,", "subscription plan"]]),
+        (["Plans and", "Billing"], [["Buy or renew Basic", "or Pro (30 days);", "weekly usage"]]),
+        (["Settings"], [["Profile, password,", "two-factor, devices,", "student verification"]]),
         (["Log Out"], []),
     ], [
-        Store("Supabase", "(PostgreSQL and Storage)", ["accounts, profiles and roles", "documents, tabs and versions",
-              "folders, classes and enrollments", "shares and comments", "suggestion feedback, originality scans",
+        Store("Supabase", "(PostgreSQL and Storage)", ["accounts, profiles, roles and plans", "documents, tabs and versions",
+              "folders and shares", "remembered devices", "suggestion feedback",
               "Storage: pictures, user models"]),
         Store("Redis", "(fast, short-lived data)", ["behavior event lists", "learned formats per user and genre",
-              "document cache, AI suggestion cache", "AI quotas, assistant memory", "Google Drive import queue"]),
+              "sign-in and confirmation codes", "weekly plan usage, AI quotas", "caches, Google Drive import queue"]),
         Store("DuckDB", "(behavior analytics)", ["behavior_events", "formatting_features", "(per user and genre)"],
               from_branches=False, from_previous="aggregated"),
     ]),
@@ -90,7 +91,7 @@ ROLES = [
         Store("ML Service", "(FastAPI)", ["originality council (AI judges)", "compliance audit"]),
     ]),
     Role("admin", "admin", "Open Admin Dashboard", [
-        (["Verification"], [["Review a student or", "professor application"], ["Approve or reject"],
+        (["Verification"], [["Review a student", "application"], ["Approve or reject"],
                             ["Role and status updated;", "applicant notified"]]),
         (["Users"], [["Search by name, email,", "role or status"], ["Change a user's role"]]),
         (["Reports"], [["Headline numbers and", "weekly activity charts"], ["Download CSV or PDF"]]),
@@ -99,7 +100,7 @@ ROLES = [
         (["Log Out"], []),
     ], [
         Store("Supabase", "(PostgreSQL and Storage)", ["user profiles, roles, verification", "documents and their pictures",
-              "notifications", "formatting actions, suggestion feedback", "originality scans (for reports)"]),
+              "notifications", "formatting actions, suggestion feedback", "plans (for reports)"]),
     ]),
 ]
 
@@ -147,10 +148,10 @@ def sign_in(c: Canvas, role: Role, cx: float) -> float:
     if role.gate == "register":
         c.decision(cx, 150, ["Has an", "account?"])
         c.arrow([(cx, 63), (cx, 104)])
-        c.box(cx + 360, 150, 230, 62, ["Register", "(email or Google)"], bold=True)
+        c.box(cx + 360, 150, 230, 62, ["Register", "(email and password)"], bold=True)
         c.arrow([(cx + 95, 150), (cx + 245, 150)])
         c.label(cx + 120, 138, "No")
-        c.box(cx + 650, 150, 230, 62, ["Account created", "as a student"], bold=True)
+        c.box(cx + 650, 150, 230, 62, ["Confirm email with", "the 6-digit code"], bold=True)
         c.arrow([(cx + 475, 150), (cx + 535, 150)])
         login_y = 285
         c.arrow([(cx, 196), (cx, login_y - 27)])
@@ -159,16 +160,25 @@ def sign_in(c: Canvas, role: Role, cx: float) -> float:
     else:
         login_y = 140
         c.arrow([(cx, 63), (cx, login_y - 27)])
-    c.box(cx, login_y, 200, 54, ["Log In"], bold=True)
+    c.box(cx, login_y, 200, 54, ["Log In", "(email or Google)"], bold=True)
     valid_y = login_y + 120
     c.decision(cx, valid_y, ["Valid", "credentials?"])
     c.arrow([(cx, login_y + 27), (cx, valid_y - 46)])
     c.arrow([(cx - 95, valid_y), (cx - 230, valid_y), (cx - 230, login_y), (cx - 100, login_y)])
     c.label(cx - 160, valid_y - 12, "No")
-    factor_y = valid_y + 125
-    c.decision(cx, factor_y, ["Two-factor", "turned on?"])
-    c.arrow([(cx, valid_y + 46), (cx, factor_y - 46)])
+    # A device the system does not recognize must enter the emailed verification code.
+    device_y = valid_y + 125
+    c.decision(cx, device_y, ["Device", "recognized?"])
+    c.arrow([(cx, valid_y + 46), (cx, device_y - 46)])
     c.label(cx + 16, valid_y + 63, "Yes", "start")
+    c.box(cx + 360, device_y, 250, 62, ["Enter the emailed code;", "remember device (30 days)"], bold=True)
+    c.arrow([(cx + 95, device_y), (cx + 235, device_y)])
+    c.label(cx + 122, device_y - 12, "No")
+    factor_y = device_y + 135
+    c.decision(cx, factor_y, ["Two-factor", "turned on?"])
+    c.arrow([(cx, device_y + 46), (cx, factor_y - 46)])
+    c.label(cx + 16, device_y + 62, "Yes", "start")
+    c.arrow([(cx + 360, device_y + 31), (cx + 360, device_y + 76), (cx + 4, device_y + 76)])
     c.box(cx + 360, factor_y, 250, 54, ["Enter authentication code"], bold=True)
     c.arrow([(cx + 95, factor_y), (cx + 235, factor_y)])
     c.label(cx + 122, factor_y - 12, "Yes")

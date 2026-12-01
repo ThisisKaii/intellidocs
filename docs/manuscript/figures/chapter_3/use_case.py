@@ -21,24 +21,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FONT = "'Times New Roman', Times, serif"
 
-STUDENT, PROFESSOR, ADMIN = "Student", "Professor", "Administrator"
+USER, ADMIN = "User", "Administrator"
 
 # (use case, actors), top to bottom: shared cases first, then one-role cases nearest their actor.
 USE_CASES: list[tuple[str, set[str]]] = [
-    ("Authenticate Account", {STUDENT, PROFESSOR, ADMIN}),
-    ("Manage Account", {STUDENT, PROFESSOR, ADMIN}),
-    ("Manage Documents", {STUDENT, PROFESSOR}),
-    ("Manage Folders", {STUDENT, PROFESSOR}),
-    ("Edit Document", {STUDENT, PROFESSOR}),
-    ("Collaborate on Documents", {STUDENT, PROFESSOR}),
-    ("Predict Formatting", {STUDENT, PROFESSOR}),
-    ("Track Behavior", {STUDENT, PROFESSOR}),
-    ("Check Grammar & Spelling", {STUDENT, PROFESSOR}),
-    ("Use AI Assistant", {STUDENT, PROFESSOR}),
-    ("Manage Academic Presets", {STUDENT, PROFESSOR}),
-    ("Check Originality", {STUDENT, PROFESSOR}),
-    ("Manage Classes", {STUDENT, PROFESSOR}),
-    ("Review Document", {PROFESSOR}),
+    ("Authenticate Account", {USER, ADMIN}),
+    ("Manage Documents", {USER}),
+    ("Manage Folders", {USER}),
+    ("Edit Document", {USER}),
+    ("Predict Formatting", {USER}),
+    ("Track Behavior", {USER}),
+    ("Use AI Assistant", {USER}),
+    ("Share Document", {USER}),
+    ("View Version History", {USER}),
+    ("Check Originality", {USER}),
+    ("Manage Subscription", {USER}),
     ("Manage Users", {ADMIN}),
     ("Manage Reports", {ADMIN}),
     ("View All Documents", {ADMIN}),
@@ -96,10 +93,10 @@ def render_svg() -> str:
         return (min(ys) + max(ys)) / 2
 
     # Student high and Professor low on the left, so their fans of lines part; Administrator beside its own cases.
+    # The User beside the middle of its use cases on the left; the Administrator beside its own on the right.
     actors = {
-        STUDENT: (90, middle_of(STUDENT) - 260),
-        PROFESSOR: (90, middle_of(PROFESSOR) + 200),
-        ADMIN: (WIDTH - 90, case_y["Manage Reports"] - 140),
+        USER: (90, middle_of(USER) - 30),
+        ADMIN: (WIDTH - 90, case_y["Manage Reports"] - 30),
     }
 
     lines: list[str] = []

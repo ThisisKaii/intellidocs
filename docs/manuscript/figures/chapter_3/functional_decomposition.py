@@ -22,13 +22,12 @@ HERE = Path(__file__).resolve().parent
 FONT = "'Times New Roman', Times, serif"
 
 MODULES: dict[str, list[tuple[str, list[str]]]] = {
-    "Student": [
+    "User": [
         ("Document Editor", ["Text and paragraph formatting", "Tables, images and equations", "Captions, contents and bibliography",
-                             "Page setup and document tabs", "Autosave and version history"]),
+                             "Page setup and document tabs", "Autosave"]),
         ("Document Management", ["Create (blank or preset)", "Import .docx, PDF or Google Drive", "Rename, pin and trash",
-                                 "Restore or delete permanently", "Export Word, PDF or HTML"]),
-        ("Folder Management", ["Create and rename folders", "Move documents to folders", "Delete folders",
-                               "Join a class with a code", "Submit to a class"]),
+                                 "Restore or delete permanently", "Export; save to Google Drive"]),
+        ("Folder Management", ["Create and rename folders", "Move documents to folders", "Delete folders"]),
         ("Formatting Prediction", ["Formatting suggestions", "Accept or reject", "Apply to similar blocks",
                                    "Academic presets", "Format bindings"]),
         ("Behavioral Learning", ["Behavior tracking", "Labeled feedback", "Personal model training",
@@ -37,24 +36,22 @@ MODULES: dict[str, list[tuple[str, list[str]]]] = {
                           "Refine academic style", "Structure notes"]),
         ("Grammar and Spelling", ["Grammar check", "Spelling check", "Apply a correction", "Personal dictionary"]),
         ("Collaboration", ["Share with people", "Share link or code", "Set view, comment or edit", "Real-time co-editing"]),
+        ("Version History", ["Versions and editors", "Compare and restore", "Snapshot viewer", "Named snapshots"]),
         ("Originality Check", ["Against own documents", "Against web sources", "AI judge review"]),
-        ("Account Management", ["Profile and avatar", "Password and two-factor", "Role verification",
-                                "Subscription plan", "Export data, delete account"]),
-    ],
-    "Professor": [
-        ("Class Management", ["Create a class", "Join codes", "Enroll or remove students", "Grading rubric"]),
-        ("Review and Grading", ["View submissions", "Comment on text", "Grade with the rubric", "Notify the student"]),
-        ("Plagiarism Scanning", ["Scan a submission", "AI judge council", "Classmates and web sources", "View the matches"]),
-        ("Compliance Audit", ["Thesis templates", "Run the audit", "Headings, references, margins"]),
+        ("Subscription and Usage", ["Free, Basic and Pro plans", "Buy or renew (30 days)", "Weekly usage limits",
+                                    "Switch to Free"]),
+        ("Account Management", ["Profile and avatar", "Password and two-factor", "Remembered devices",
+                                "Student verification", "Export data, delete account"]),
     ],
     "Administrator": [
-        ("Verification", ["Review applications", "Approve or reject", "Notify the applicant"]),
+        ("Verification", ["Review student applications", "Approve or reject", "Notify the applicant"]),
         ("User Management", ["Search users", "Change roles"]),
         ("Reports", ["Weekly activity charts", "Download CSV or PDF", "Research dataset"]),
         ("Document Overview", ["Search all documents", "View author and activity"]),
     ],
 }
-AUTH = ["Register (email or Google)", "Log in", "Two-factor code", "Log out"]
+AUTH = ["Register (email)", "Confirm email code", "Log in (email or Google)", "Device verification code",
+        "Two-factor code", "Log out"]
 
 BOX_H = 46
 CHILD_W, CHILD_H, CHILD_PITCH = 172, 42, 54

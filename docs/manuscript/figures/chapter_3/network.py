@@ -114,8 +114,8 @@ def design() -> tuple[Canvas, float, float]:
     c = Canvas()
     c.person(110, 120, 90)
     c.text(110, 205, "User", 16, "bold")
-    c.text(110, 226, "(student, professor,", 13)
-    c.text(110, 243, "or administrator)", 13)
+    c.text(110, 226, "(user or", 13)
+    c.text(110, 243, "administrator)", 13)
     c.laptop(420, 118, 100)
     c.text(420, 205, "Client", 16, "bold")
     c.text(420, 226, "web browser running", 13)
@@ -171,13 +171,13 @@ def topology() -> tuple[Canvas, float, float]:
               'marker-start="url(#head)" marker-end="url(#head)"/>')
 
     # Clients on one line.
-    client_xs = [300, 500, 700]
-    for x, label in zip(client_xs, ["Student", "Professor", "Administrator"]):
+    client_xs = [340, 660]
+    for x, label in zip(client_xs, ["User", "Administrator"]):
         c.laptop(x, 62, 70)
         c.text(x, 120, label, 14.5, "bold")
         c.text(x, 138, "web browser", 12.5)
         c.add(f'<line x1="{x}" y1="148" x2="{x}" y2="168" stroke="#000" stroke-width="1.8"/>')
-    c.add('<line x1="300" y1="168" x2="800" y2="168" stroke="#000" stroke-width="1.8"/>')
+    c.add('<line x1="340" y1="168" x2="800" y2="168" stroke="#000" stroke-width="1.8"/>')
     # The app's files and sign-in, straight from the browser.
     c.node(1090, 70, 290, 56, ["Vercel", "serves the React app"])
     c.node(1090, 168, 290, 56, ["Supabase Auth", "sign-in, sessions, two-factor"])

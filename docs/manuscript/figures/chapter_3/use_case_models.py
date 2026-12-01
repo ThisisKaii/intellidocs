@@ -46,127 +46,90 @@ class Model:
 
 MODELS: list[Model] = [
     Model(1, "Authenticate Account", [("User", [
-        Base("Register Account", [(EXTEND, "Sign Up with Google")]),
-        Base("Log In", [(INCLUDE, "Validate Credentials"), (EXTEND, "Enter Two-Factor Code")]),
+        Base("Register Account", [(INCLUDE, "Confirm Email with Code")]),
+        Base("Log In", [(INCLUDE, "Validate Credentials"), (EXTEND, "Sign In with Google"),
+                        (EXTEND, "Enter Device Verification Code"), (EXTEND, "Enter Two-Factor Code")]),
         Base("Log Out"),
     ])]),
-    Model(2, "Manage Account", [("User", [
-        Base("Update Profile", [(EXTEND, "Upload Avatar")]),
-        Base("Change Password"),
-        Base("Set Up Two-Factor Authentication"),
-        Base("Apply for Role Verification", [(INCLUDE, "Notify Administrator")]),
-        Base("Manage Subscription Plan"),
-        Base("Export Account Data"),
-        Base("Delete Account", [(INCLUDE, "Confirm Deletion")]),
-    ])]),
-    Model(3, "Manage Documents", [("User", [
+    Model(2, "Manage Documents", [("User", [
         Base("Create Document", [(EXTEND, "Start from Preset Template")]),
         Base("Import Document", [(INCLUDE, "Convert to Editable Document"), (EXTEND, "Import from Google Drive")]),
         Base("Open Document"),
         Base("Rename or Pin Document"),
         Base("Move to Trash", [(EXTEND, "Restore Document"), (EXTEND, "Delete Permanently")]),
-        Base("Export Document", [(EXTEND, "Choose Word, PDF or HTML")]),
+        Base("Export Document", [(EXTEND, "Save to Google Drive")]),
     ])]),
-    Model(4, "Manage Folders", [("User", [
+    Model(3, "Manage Folders", [("User", [
         Base("Create Folder", [(EXTEND, "Create Subfolder")]),
         Base("Open Folder"),
         Base("Rename Folder"),
         Base("Move Document to Folder"),
         Base("Delete Folder"),
     ])]),
-    Model(5, "Edit Document", [("User", [
+    Model(4, "Edit Document", [("User", [
         Base("Write and Format Text", [(INCLUDE, "Save Automatically"), (EXTEND, "Apply Paragraph Style")]),
         Base("Insert Content", [(EXTEND, "Insert Table, Image or Equation")]),
         Base("Generate Contents and References", [(EXTEND, "Number Figure and Table Captions")]),
         Base("Change Page Setup"),
         Base("Manage Document Tabs"),
-        Base("Restore Previous Version"),
     ])]),
-    Model(6, "Collaborate on Documents", [("User", [
-        Base("Share with People", [(INCLUDE, "Set View, Comment or Edit Access")]),
-        Base("Create Share Link", [(INCLUDE, "Set Link Access"), (EXTEND, "Set Expiry Date")]),
-        Base("Join with Share Code"),
-        Base("Edit Together in Real Time"),
-        Base("Remove Access"),
-    ])]),
-    Model(7, "Predict Formatting", [("User", [
+    Model(5, "Predict Formatting", [("User", [
         Base("Receive Formatting Suggestion", [(INCLUDE, "Run Rules and Models")]),
         Base("Accept Suggestion", [(INCLUDE, "Record Feedback"), (EXTEND, "Apply to Similar Blocks")]),
         Base("Reject Suggestion", [(INCLUDE, "Record Feedback")]),
         Base("Review Document Suggestions"),
-        Base("Turn Suggestions Off"),
     ])]),
-    Model(8, "Track Behavior", [("User", [
+    Model(6, "Track Behavior", [("User", [
         Base("Perform Formatting Action", [(INCLUDE, "Log Behavior Event")]),
         Base("Respond to Suggestion", [(INCLUDE, "Record Labeled Feedback")]),
+        Base("Isolate Document from Learning"),
         Base("View Learning Summary"),
-        Base("Export or Import Personalization Profile"),
     ])]),
-    Model(9, "Check Grammar and Spelling", [("User", [
-        Base("Write Text", [(INCLUDE, "Check Grammar and Spelling")]),
-        Base("Review Issues"),
-        Base("Apply Correction"),
-        Base("Dismiss Issue"),
-        Base("Import Personal Dictionary"),
-    ])]),
-    Model(10, "Use AI Assistant", [("User", [
-        Base("Ask About the Document", [(INCLUDE, "Read Document Content")]),
-        Base("Request Formatting Change", [(INCLUDE, "Preview Plan Card"), (EXTEND, "Apply Changes")]),
+    Model(7, "Use AI Assistant", [("User", [
+        Base("Ask About the Document", [(INCLUDE, "Read Document Sections")]),
+        Base("Request Formatting Change", [(INCLUDE, "Preview the Change"), (EXTEND, "Apply Changes")]),
+        Base("Fix Scanner Suggestions"),
         Base("Find Sources and Cite"),
-        Base("Refine Academic Style"),
-        Base("Structure Notes into a Section"),
-        Base("Explain a Suggestion"),
+        Base("Organize Notes or Refine Tone"),
+        Base("Change Page Setup or Add Captions"),
     ])]),
-    Model(11, "Manage Academic Presets", [("User", [
-        Base("Apply Preset to Document"),
-        Base("Save Custom Preset", [(EXTEND, "Fork from Changed Preset")]),
-        Base("Create Preset from Word File"),
-        Base("Import Preset"),
-        Base("Define Format Binding"),
-        Base("Delete Custom Preset"),
+    Model(8, "Share Document", [("User", [
+        Base("Share with People", [(INCLUDE, "Set View, Comment or Edit Access")]),
+        Base("Create Share Link or Code", [(INCLUDE, "Set Link Access"), (EXTEND, "Set Expiry Date")]),
+        Base("Join with Share Code"),
+        Base("Edit Together in Real Time"),
+        Base("Remove Access"),
     ])]),
-    Model(12, "Check Originality", [
-        ("Student", [
-            Base("Check Against Own Documents", [(EXTEND, "Ask AI Judges to Review")]),
-            Base("Check Against Web Sources", [(EXTEND, "Limit to Chapter or Pages")]),
-        ]),
-        ("Professor", [
-            Base("Scan Class Submission", [(INCLUDE, "Convene AI Judges"), (INCLUDE, "Notify When Done")]),
-            Base("View Scan Results"),
-        ]),
-    ]),
-    Model(13, "Manage Classes", [
-        ("Professor", [
-            Base("Create Class", [(INCLUDE, "Generate Join Code")]),
-            Base("Regenerate Join Code"),
-            Base("Enroll Student by Email"),
-            Base("Remove Student"),
-            Base("Set Grading Rubric"),
-        ]),
-        ("Student", [
-            Base("Join Class with Code"),
-            Base("Submit Document to Class"),
-            Base("View Rubric and Grades"),
-        ]),
-    ]),
-    Model(14, "Review Document", [("Professor", [
-        Base("View Submissions"),
-        Base("Add Comment", [(EXTEND, "Highlight Text")]),
-        Base("Grade Submission", [(INCLUDE, "Notify Student"), (EXTEND, "Score with Rubric")]),
-        Base("Run Compliance Audit"),
+    Model(9, "View Version History", [("User", [
+        Base("View Versions", [(EXTEND, "See Who Edited")]),
+        Base("Compare with Current Version"),
+        Base("Open Old Version", [(EXTEND, "Copy or Insert Content")]),
+        Base("Save Named Snapshot"),
+        Base("Restore Version"),
     ])]),
-    Model(15, "Manage Users", [("Administrator", [
-        Base("Review Verification Request", [(INCLUDE, "Notify Applicant")]),
-        Base("Approve or Reject Applicant"),
+    Model(10, "Check Originality", [("User", [
+        Base("Check Against Own Documents", [(EXTEND, "Ask AI Judges to Review")]),
+        Base("Check Against Web Sources", [(INCLUDE, "Search Scholarly and Web Sources"), (EXTEND, "Limit to Chapter or Pages")]),
+        Base("View Matched Passages", [(EXTEND, "Download Report as PDF")]),
+    ])]),
+    Model(11, "Manage Subscription", [("User", [
+        Base("View Plans"),
+        Base("Buy or Renew Plan", [(INCLUDE, "Demo Checkout")]),
+        Base("Switch to Free"),
+        Base("View Weekly Usage"),
+    ])]),
+    Model(12, "Manage Users", [("Administrator", [
         Base("View and Search Users"),
         Base("Change User Role"),
+        Base("Review Student Verification", [(INCLUDE, "View Study Load")]),
+        Base("Approve or Reject Applicant", [(INCLUDE, "Notify Applicant")]),
     ])]),
-    Model(16, "Manage Reports", [("Administrator", [
+    Model(13, "Manage Reports", [("Administrator", [
         Base("View System Reports", [(INCLUDE, "Aggregate Weekly Activity")]),
         Base("Download Report", [(EXTEND, "Choose CSV or PDF")]),
         Base("Export Research Dataset"),
     ])]),
-    Model(17, "View All Documents", [("Administrator", [
+    Model(14, "View All Documents", [("Administrator", [
         Base("Search All Documents"),
         Base("View Author and Activity"),
     ])]),
@@ -245,8 +208,10 @@ def render(model: Model) -> str:
                 parts.append(ellipse(REL_X, rel_y, label))
                 # Where each arrow meets an ellipse: on its rim, toward the other one.
                 dx, dy = REL_X - BASE_X, rel_y - base_y
-                start = (BASE_X + RX * 0.98, base_y + (dy / dx) * RX * 0.98 if abs(dy) > 1 else base_y)
-                end = (REL_X - RX * 0.98, rel_y - (dy / dx) * RX * 0.98 if abs(dy) > 1 else rel_y)
+                # The point on each ellipse's rim in the direction of the other ellipse's centre.
+                t = 0.99 / ((dx / RX) ** 2 + (dy / RY) ** 2) ** 0.5
+                start = (BASE_X + t * dx, base_y + t * dy)
+                end = (REL_X - t * dx, rel_y - t * dy)
                 if kind == INCLUDE:
                     lines.append(arrow(start[0], start[1], end[0], end[1], kind))
                 else:
