@@ -17,13 +17,27 @@ interface LocatedHeading extends IeeeHeadingText {
 
 const HEADING_LEVELS: ReadonlySet<number> = new Set([1, 2, 3])
 
-/** Collects every level 1-3 heading in the document, in document order. */
+/** The marker the IEEE restructure puts above content it could not place (see ieeeScaffold). */
+const UNMAPPED_HEADING = 'unmapped content'
+
+/**
+ * Collects every level 1-3 heading in the document, in document order, up to
+ * and including an "Unmapped Content" marker. Content kept under that marker
+ * is not part of the paper's sections, so its headings keep their own text.
+ */
 function collectHeadings(doc: ProseMirrorNode): LocatedHeading[] {
   const found: LocatedHeading[] = []
+  let stopped = false
 
   doc.descendants((node, pos) => {
+    if (stopped) {
+      return false
+    }
     if (node.type.name !== 'heading') {
       return true
+    }
+    if (node.textContent.trim().toLowerCase() === UNMAPPED_HEADING) {
+      stopped = true
     }
 
     const level = node.attrs['level']

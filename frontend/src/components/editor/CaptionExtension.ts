@@ -4,6 +4,7 @@ import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Mapping } from '@tiptap/pm/transform'
 
+import { DOCUMENT_LOAD_META } from '@/lib/loadEditorContent'
 import { hasLocalDocChange } from './collabTransactions'
 import { planAutoCaptions } from './autoCaption'
 import { changedBlocks } from './changedRanges'
@@ -329,6 +330,9 @@ export const CaptionExtension = Extension.create({
         key: captionNumbering,
         appendTransaction(transactions, oldState, newState) {
           if (!hasLocalDocChange(transactions)) return null
+          // Opening a document never rewrites its captions. The load can also land before the
+          // document's own caption style is set, which turned an IEEE paper's "Fig. 1." back into "Figure 1".
+          if (transactions.some((tr) => tr.getMeta(DOCUMENT_LOAD_META) === true)) return null
           // Numbering only moves when an edit touches a caption or a chapter line; skipping the
           // rest keeps typing in a long manuscript from walking every page on each key.
           if (!touchesCaptions(transactions, newState.doc)) return null

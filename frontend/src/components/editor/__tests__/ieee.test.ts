@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit'
 import Heading from '@tiptap/extension-heading'
 
 import { getBlueprint } from '../documentBlueprints'
+import { applyIeeeCaptionsToDoc } from '../ieeeCaptions'
 import { buildIeeeHtmlFromDoc, buildIeeeHtmlFromHtml, convertToIeee } from '../ieeeConvertCommand'
 import {
   applyIeeeNumberingToTexts,
@@ -135,6 +136,9 @@ describe('IEEE scaffold rules', () => {
     expect(removeRunInLabel('<p><strong><em>Abstract</em></strong>— Body.</p>')).toBe('<p>Body.</p>')
     expect(removeRunInLabel('<p>Index Terms: a, b</p>')).toBe('<p>a, b</p>')
     expect(removeRunInLabel('<p>Plain text</p>')).toBe('<p>Plain text</p>')
+    // As the importer writes it: the label in a styled span, alone or with the terms.
+    expect(removeRunInLabel('<p><span style="font-weight:bold">Keywords:</span> AI, editing</p>')).toBe('<p> AI, editing</p>'.replace('> ', '>'))
+    expect(removeRunInLabel('<p><span style="color:#000">Keywords: AI, editing</span></p>')).toBe('<p><span style="color:#000">AI, editing</span></p>')
   })
 
   it('drops the blank body placeholder after a filled heading and the extra author lines after a filled author block', () => {
@@ -207,6 +211,80 @@ describe('convertToIeee in the editor', () => {
     expect(headings.some((h) => h.startsWith('I. Introduction'))).toBe(true)
   })
 
+  /** A thesis shaped like the real imported manuscript (headings, labels and front matter as the importer makes them). */
+  const THESIS =
+    '<hr><h3>INTELLIDOCS: A SMART EDITOR</h3><p></p><p>A Capstone Project</p><p>In partial fulfillment</p><p></p>' +
+    '<p>By: Amamence, Marjun A.</p><p>Asingua, Joshua</p><p></p><p></p><h4>Ms. Gian S. Mahusay</h4><p>Adviser</p><p>December 2026</p>' +
+    '<h3>APPROVAL SHEET</h3><p>This study is recommended.</p><h3>GIAN S. MAHUSAY</h3><h3>JANETTE Q. TANQUIS, DIT</h3>' +
+    '<h3>ABSTRACT</h3><p>We built an editor.</p><p>It learns habits.</p><p>Keywords: editing, learning</p>' +
+    '<h3>ACKNOWLEDGEMENT</h3><p>Thanks to all.</p><h3>DEDICATION</h3><p>To our parents.</p>' +
+    '<h1>TABLE OF CONTENTS</h1><p>CHAPTER I: INTRODUCTION 1</p><p>CONCLUSION 171</p><h1>LIST OF TABLES</h1><p>Table 1 10</p>' +
+    '<h1>CHAPTER I INTRODUCTION</h1><p>Intro text.</p><h4>Objectives of the Study</h4><p>Objective text.</p><h3>DEFINITION OF TERMS</h3><p>Terms.</p>' +
+    '<h1>CHAPTER II</h1><p>REVIEW OF RELATED LITERATURE AND STUDIES</p><p>Lit text.</p><h4>DocEdit</h4><p>DocEdit text.</p>' +
+    '<h1>CHAPTER III RESEARCH METHODOLOGY</h1><p>Method text.</p><h1>Implementation/Deployment Phase</h1><p>Deploy text.</p>' +
+    '<h1>CHAPTER IV</h1><h1>PRESENTATION, ANALYSIS AND INTERPRETATION OF DATA</h1><p>Result text.</p>' +
+    '<p>CONCLUSION</p><p>Conclusion text.</p><p>RECOMMENDATIONS</p><p>Recommendation text.</p>' +
+    '<h3>REFERENCES</h3><p>[1] A. Author.</p>' +
+    '<h1>CURRICULUM VITAE</h1><p>Name: Marjun</p><h4>Educational Attainment</h4><p>School.</p>' +
+    '<p>APPENDIX A</p><h1>TRANSMITTAL LETTER</h1><p>Dear Dean.</p><h1>APPENDIX C</h1><h3>SURVEY QUESTIONNAIRE</h3><p>Q1.</p>'
+
+  it('makes an IEEE copy of a thesis that holds only the paper', () => {
+    const editor = createEditor(THESIS)
+    const html = buildIeeeHtmlFromDoc(editor.state.doc, editor.schema) ?? ''
+    const out = createEditor(html)
+    const text = out.getText()
+    const headings = headingTexts(out)
+
+    // The title page gives the title and the authors; the rest of it is left out.
+    expect(headings[0]).toBe('INTELLIDOCS: A SMART EDITOR')
+    expect(text).toContain('Amamence, Marjun A.')
+    expect(text).toContain('Asingua, Joshua')
+    expect(text).not.toContain('By:')
+    for (const gone of ['A Capstone Project', 'Mahusay', 'APPROVAL SHEET', 'TANQUIS', 'Thanks to all', 'To our parents',
+      'TABLE OF CONTENTS', 'LIST OF TABLES', 'CURRICULUM VITAE', 'Educational Attainment', 'APPENDIX', 'Dear Dean', 'Q1.',
+      'Unmapped Content', 'Paper Title', 'Author Name', 'Problem Statement', 'Experimental Setup', 'Explain the problem']) {
+      expect(text).not.toContain(gone)
+    }
+    // Abstract and keywords fill their run-in slots, and every chapter lands in its section, in order.
+    // IEEE sets the abstract as one paragraph: the source's two are joined.
+    expect(text).toMatch(/Abstract—\s*We built an editor\. It learns habits\./)
+    expect(text).toMatch(/Index Terms—\s*editing, learning/)
+    expect(headings).toEqual([
+      'INTELLIDOCS: A SMART EDITOR',
+      'I. INTRODUCTION',
+      'Objectives of the Study',
+      '1) DEFINITION OF TERMS',
+      'II. REVIEW OF RELATED LITERATURE AND STUDIES',
+      'DocEdit',
+      'III. RESEARCH METHODOLOGY',
+      'A. Implementation/Deployment Phase',
+      'IV. PRESENTATION, ANALYSIS AND INTERPRETATION OF DATA',
+      'V. CONCLUSION',
+      'REFERENCES',
+    ])
+    for (const kept of ['Intro text.', 'Lit text.', 'DocEdit text.', 'Method text.', 'Deploy text.', 'Result text.',
+      'Conclusion text.', 'RECOMMENDATIONS', 'Recommendation text.', '[1] A. Author.']) {
+      expect(text.split(kept).length - 1).toBe(1)
+    }
+  })
+
+  it('keeps the thesis-only parts under Unmapped Content when restructuring in place, without numbering them', () => {
+    const editor = createEditor(THESIS)
+    convertToIeee(editor)
+    const text = editor.getText()
+    const headings = headingTexts(editor)
+    for (const kept of ['Thanks to all', 'To our parents', 'This study is recommended.', 'Dear Dean', 'Q1.', 'Name: Marjun']) {
+      expect(text.split(kept).length - 1).toBe(1)
+    }
+    const marker = headings.indexOf('Unmapped Content')
+    expect(marker).toBeGreaterThan(headings.indexOf('References'))
+    // Headings kept under the marker keep their own text: no "VI." or "1)" added.
+    expect(headings.slice(marker + 1)).toContain('CURRICULUM VITAE')
+    expect(headings.slice(marker + 1).some((h) => /^(?:[IVX]+\.|[A-Z]\.|\d\))\s/.test(h))).toBe(false)
+    // The Acknowledgement no longer rides along inside the abstract.
+    expect(text.indexOf('Thanks to all')).toBeGreaterThan(text.indexOf('Unmapped Content'))
+  })
+
   it('builds IEEE HTML non-destructively without mutating the source editor', () => {
     const sourceHtml = '<h1>My Thesis</h1><h1>CHAPTER I: INTRODUCTION</h1><p>Thesis intro.</p><h1>Methodology</h1><p>Steps.</p>'
     const editor = createEditor(sourceHtml)
@@ -222,5 +300,59 @@ describe('convertToIeee in the editor', () => {
 
     const fromRaw = buildIeeeHtmlFromHtml(sourceHtml, editor.schema)
     expect(fromRaw).toBe(ieeeHtml)
+  })
+})
+
+describe('IEEE captions in a copy', () => {
+  /** The text of each block, line breaks as "\n". */
+  function blocks(editor: Editor): string[] {
+    const out: string[] = []
+    editor.state.doc.forEach((node) => out.push(node.textBetween(0, node.content.size, '\n', '\n')))
+    return out
+  }
+
+  it('renumbers captions in the paper order as "Fig. 1." and "TABLE I", and the text follows', () => {
+    const editor = createEditor(
+      '<p>Figure 5 shows the framework, and the results are in Figure 9 and Table 7.</p>' +
+        '<p>Figure 5: <strong><u>Conceptual Framework</u></strong></p>' +
+        '<p>Table 3</p><p>SCORING POINTS</p>' +
+        '<p>Table 7: Survey Results</p>' +
+        '<p>Figure 9. Results</p>' +
+        '<p>Tables 3 and 7 list the scores; Figure 40 is in the appendix.</p>' +
+        '<p>Figure 1. Framework ........ 23</p>'
+    )
+    const out = applyIeeeCaptionsToDoc(editor.state.doc)
+    const result = createEditor('')
+    result.commands.setContent(out.toJSON())
+    expect(blocks(result)).toEqual([
+      // A sentence that opens with a figure keeps "Figure" (IEEE style); elsewhere it is "Fig.".
+      'Figure 1 shows the framework, and the results are in Fig. 2 and Table II.',
+      'Fig. 1. Conceptual Framework',
+      'TABLE I',
+      'SCORING POINTS',
+      // IEEE sets a table's title on the line under its label.
+      'TABLE II\nSurvey Results',
+      'Fig. 2. Results',
+      // A figure the copy does not have keeps its reference; a list-of-figures line is not a caption.
+      'Tables I and II list the scores; Figure 40 is in the appendix.',
+      'Figure 1. Framework ........ 23',
+    ])
+    // The thesis's bold, underlined caption title is plain in IEEE.
+    expect(result.getHTML()).not.toMatch(/<(strong|u)>/)
+  })
+
+  it('leaves a document without captions as it was', () => {
+    const editor = createEditor('<p>No figures here.</p>')
+    expect(applyIeeeCaptionsToDoc(editor.state.doc)).toBe(editor.state.doc)
+  })
+
+  it('is part of the IEEE copy, and not of restructuring in place', () => {
+    const source = '<h1>CHAPTER I INTRODUCTION</h1><p>See Figure 4.</p><p>Figure 4: Workflow</p>'
+    const editor = createEditor(source)
+    const copy = buildIeeeHtmlFromDoc(editor.state.doc, editor.schema) ?? ''
+    expect(copy).toContain('Fig. 1. Workflow')
+    expect(copy).toContain('See Fig. 1.')
+    convertToIeee(editor)
+    expect(editor.getText()).toContain('Figure 4: Workflow')
   })
 })

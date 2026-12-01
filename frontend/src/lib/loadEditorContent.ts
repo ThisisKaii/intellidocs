@@ -1,6 +1,13 @@
 import type { Editor, JSONContent } from '@tiptap/core'
 
 /**
+ * Transaction meta on the transaction that puts a saved document into the editor. Plugins that tidy
+ * the document as it is edited (caption numbering) leave a load alone: opening a document must not
+ * rewrite it, and their settings for this document (its caption style) may not have arrived yet.
+ */
+export const DOCUMENT_LOAD_META = 'documentLoad'
+
+/**
  * Put a document into the editor as a load, not an edit. Kept out of the undo history: recorded there,
  * undoing past the first edit steps back to the blank editor, and autosave then stores the empty
  * document over the real one.
@@ -20,6 +27,6 @@ export function loadEditorContent(editor: Editor, html: string, json?: JSONConte
       console.warn('Saved editor JSON does not fit the editor schema; loading the HTML instead.', error)
     }
   }
-  editor.chain().setMeta('addToHistory', false).setContent(content, { emitUpdate: false }).run()
+  editor.chain().setMeta('addToHistory', false).setMeta(DOCUMENT_LOAD_META, true).setContent(content, { emitUpdate: false }).run()
   return content === html ? 'html' : 'json'
 }

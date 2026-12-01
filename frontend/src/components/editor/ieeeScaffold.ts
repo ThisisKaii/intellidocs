@@ -32,6 +32,20 @@ export interface SourceSection {
   html: string
   /** Level of the heading that opened the run, when it has one. */
   level?: 1 | 2 | 3
+  /**
+   * A part only a thesis has (title page, approval sheet, acknowledgement,
+   * contents, lists, curriculum vitae, appendices). Never matched to a slot;
+   * an IEEE copy leaves it out.
+   */
+  thesisOnly?: boolean
+}
+
+/** How the scaffold treats what the source does not map onto the paper. */
+export interface ScaffoldOptions {
+  /** Leave thesis-only parts out instead of keeping them under Unmapped Content. */
+  dropThesisParts?: boolean
+  /** Leave out IEEE sections the source has nothing for, instead of adding them blank. */
+  omitBlankSections?: boolean
 }
 
 /** One output slot in the IEEE structure. */
@@ -120,6 +134,33 @@ const SECTION_ALIASES: Readonly<Record<string, string>> = {
   bibliography: 'references',
 }
 
+/** Section names only a thesis has; an IEEE paper has no place for them. */
+const THESIS_ONLY_NAMES: ReadonlySet<string> = new Set([
+  'approval sheet',
+  'acknowledgement',
+  'acknowledgements',
+  'acknowledgment',
+  'acknowledgments',
+  'dedication',
+  'table of contents',
+  'list of tables',
+  'list of figures',
+  'list of appendices',
+  'list of abbreviations',
+  'curriculum vitae',
+  'transmittal letter',
+  'letter of transmittal',
+  'research environment',
+  'certificate of originality',
+  'certification',
+  'endorsement',
+])
+
+/** True for a (normalized) section name only a thesis has, such as "approval sheet" or "appendix c". */
+export function isThesisOnlyName(name: string): boolean {
+  return THESIS_ONLY_NAMES.has(name) || /^appendi(?:x|ces)\b/.test(name)
+}
+
 /** The name a section is matched under: normalized, with common alternative names folded in. */
 export function canonicalSectionName(name: string): string {
   const normalized = normalizeHeadingName(name)
@@ -157,20 +198,28 @@ export function slotMatchName(section: BlueprintSection): string | null {
  */
 export function buildScaffold(
   sections: readonly SourceSection[],
-  blueprint: DocumentBlueprint
+  blueprint: DocumentBlueprint,
+  options: ScaffoldOptions = {}
 ): ScaffoldResult {
   const claimed = new Set<number>()
+  // Thesis-only parts fill no slot; an IEEE copy drops them altogether.
+  const unusable = (source: SourceSection): boolean => Boolean(source.thesisOnly)
+  if (options.dropThesisParts) {
+    sections.forEach((source, index) => {
+      if (source.thesisOnly) claimed.add(index)
+    })
+  }
 
   const slots: ScaffoldSlot[] = blueprint.sections.map((section) => {
     let matchIndex = -1
 
     if (section.block === 'title') {
-      matchIndex = sections.findIndex((source, index) => !claimed.has(index) && source.isTitle)
+      matchIndex = sections.findIndex((source, index) => !claimed.has(index) && source.isTitle && !unusable(source))
     } else {
       const target = slotMatchName(section)
       if (target !== null) {
         matchIndex = sections.findIndex((source, index) => {
-          if (claimed.has(index) || source.heading === null || source.isTitle) {
+          if (claimed.has(index) || source.heading === null || source.isTitle || unusable(source)) {
             return false
           }
           return canonicalSectionName(source.heading) === target
@@ -190,7 +239,7 @@ export function buildScaffold(
   // paragraphs) fills the first author line; the other author lines are not
   // repeated as placeholders.
   const frontMatterIndex = sections.findIndex(
-    (source, index) => !claimed.has(index) && source.heading === null && !source.isTitle
+    (source, index) => !claimed.has(index) && source.heading === null && !source.isTitle && !unusable(source)
   )
   if (frontMatterIndex !== -1) {
     const firstAuthor = slots.findIndex((slot) => slot.section.group === 'author_block' && slot.content === null)
@@ -282,12 +331,36 @@ export function runInLabel(section: BlueprintSection): string | null {
 /**
  * Removes an existing "Abstract—" / "Index Terms—" run-in label from the first
  * paragraph of carried text, so the label rebuilt for the slot is never doubled.
+ * The label may sit inside any inline tags (an imported `<span style>Keywords:</span>`);
+ * only its text goes, the tags stay balanced.
  */
 export function removeRunInLabel(html: string): string {
-  return html.replace(
-    /^(\s*<p[^>]*>)\s*(?:<(?:strong|em|b|i)>\s*)*(?:abstract|index terms|keywords?)(?:\s*<\/(?:strong|em|b|i)>)*\s*[\u2014\u2013:-]\s*/i,
-    '$1'
+  let out = html.replace(
+    /^(\s*<p[^>]*>)((?:\s*<[a-z][^>]*>)*)\s*(?:abstract|index terms|keywords?)((?:\s*<\/[a-z]+>)*)\s*[\u2014\u2013:-]\s*((?:<\/[a-z]+>)*)\s*/i,
+    '$1$2$3$4'
   )
+  // Inline tags the label leaves empty ("<strong><em></em></strong>") go too.
+  const emptyPair = /^(\s*<p[^>]*>(?:<[a-z][^>]*>)*)<([a-z]+)\b[^>]*>\s*<\/\2>/i
+  while (emptyPair.test(out)) out = out.replace(emptyPair, '$1')
+  return out
+}
+
+/**
+ * Joins a run of plain paragraphs into one, as IEEE sets the abstract: one
+ * self-contained paragraph. Empty paragraphs are dropped. Body text that holds
+ * anything other than paragraphs (a list, a table, a picture) is returned as is.
+ */
+export function joinParagraphs(bodyHtml: string): string {
+  const paragraph = /\s*<p(?:\s[^>]*)?>([\s\S]*?)<\/p>\s*/giy
+  const texts: string[] = []
+  let match: RegExpExecArray | null
+  let end = 0
+  while ((match = paragraph.exec(bodyHtml)) !== null) {
+    if (match[1].replace(/<[^>]*>/g, '').trim() !== '') texts.push(match[1].trim())
+    end = paragraph.lastIndex
+  }
+  if (end !== bodyHtml.length || texts.length < 2) return bodyHtml
+  return `<p>${texts.join(' ')}</p>`
 }
 
 /**
@@ -310,25 +383,47 @@ export function mergeRunIn(label: string, bodyHtml: string, style: string = ''):
  * source sections that matched nothing.
  *
  * Blank slots are rendered through the blueprint so they carry the same dashed
- * guides as a newly created IEEE document. Leftovers are kept verbatim under
- * an unnumbered marker so the author's writing is never silently discarded.
+ * guides as a newly created IEEE document. A blank subsection slot (such as
+ * "B. Objectives") is left out when its section was filled from the source,
+ * since the carried section already holds its own parts; with
+ * `omitBlankSections`, blank top-level sections are left out too. Leftovers
+ * are kept verbatim under an unnumbered marker so the author's writing is
+ * never silently discarded.
  */
 export function renderScaffoldHtml(
   result: ScaffoldResult,
   blueprint: DocumentBlueprint,
-  renderBlank: (blueprint: DocumentBlueprint) => string
+  renderBlank: (blueprint: DocumentBlueprint) => string,
+  options: ScaffoldOptions = {}
 ): string {
+  let parentFilled = false
+  let skipBody = false
   const blocks = result.slots.map((slot, index) => {
     if (slot.skip) {
       return ''
     }
 
+    const isBodyPlaceholder =
+      slot.section.block === 'paragraph' && !slot.section.group && slotMatchName(slot.section) === null
+    if (slot.section.block === 'heading') {
+      skipBody = false
+      if (slot.section.level === 1) parentFilled = slot.content !== null
+    }
+
     if (slot.content === null) {
+      if (slot.section.block === 'heading') {
+        const sub = (slot.section.level ?? 1) > 1
+        if ((sub && parentFilled) || (!sub && options.omitBlankSections)) {
+          skipBody = true
+          return ''
+        }
+      }
+      if (isBodyPlaceholder && skipBody) {
+        return ''
+      }
       // The blueprint's body placeholder after a heading is dropped when the
       // heading's own section already carried its text across.
       const previous = result.slots[index - 1]
-      const isBodyPlaceholder =
-        slot.section.block === 'paragraph' && !slot.section.group && slotMatchName(slot.section) === null
       if (isBodyPlaceholder && previous?.section.block === 'heading' && previous.content !== null) {
         return ''
       }
@@ -343,7 +438,10 @@ export function renderScaffoldHtml(
       const label = runInLabel(slot.section)
       const body = removeRunInLabel(stripLeadingHeading(slot.content))
       // IEEE sets the abstract and index terms in 9pt.
-      return label === null ? body : mergeRunIn(label, body, 'font-size: 9pt')
+      if (label === null) return body
+      // The abstract is one paragraph in IEEE, however many the source used.
+      const joined = slotMatchName(slot.section) === 'abstract' ? joinParagraphs(body) : body
+      return mergeRunIn(label, joined, 'font-size: 9pt')
     }
 
     if (slot.section.block === 'heading' && slot.section.level) {
