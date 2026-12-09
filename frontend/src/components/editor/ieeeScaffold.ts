@@ -95,15 +95,15 @@ export function normalizeHeadingName(name: string): string {
 /**
  * Other names authors use for an IEEE section. A source heading with one of
  * these names fills the matching IEEE slot, so "Research Methodology" lands in
- * "Methodology" instead of being filed under Unmapped Content.
+ * "Methods" instead of being filed under Unmapped Content.
  */
 const SECTION_ALIASES: Readonly<Record<string, string>> = {
-  method: 'methodology',
-  methods: 'methodology',
-  'proposed method': 'methodology',
-  'experimental setup': 'methodology',
-  'research methodology': 'methodology',
-  'proposed methodology': 'methodology',
+  method: 'methods',
+  methodology: 'methods',
+  'proposed method': 'methods',
+  'experimental setup': 'methods',
+  'research methodology': 'methods',
+  'proposed methodology': 'methods',
   results: 'results and discussion',
   discussion: 'results and discussion',
   'results and analysis': 'results and discussion',
@@ -120,8 +120,8 @@ const SECTION_ALIASES: Readonly<Record<string, string>> = {
   'related work': 'related literature',
   'the problem and its background': 'introduction',
   'the problem and its setting': 'introduction',
-  'research design and methodology': 'methodology',
-  'methodology of the study': 'methodology',
+  'research design and methodology': 'methods',
+  'methodology of the study': 'methods',
   'results and discussions': 'results and discussion',
   'presentation, analysis, and interpretation of data': 'results and discussion',
   'presentation, analysis and interpretation of data': 'results and discussion',
@@ -131,7 +131,7 @@ const SECTION_ALIASES: Readonly<Record<string, string>> = {
   'summary, conclusions and recommendations': 'conclusion',
   'summary of findings, conclusions, and recommendations': 'conclusion',
   'summary of findings, conclusions and recommendations': 'conclusion',
-  experiments: 'methodology',
+  experiments: 'methods',
   reference: 'references',
   bibliography: 'references',
 }
@@ -154,6 +154,8 @@ const THESIS_ONLY_NAMES: ReadonlySet<string> = new Set([
   'letter of transmittal',
   'research environment',
   'certificate of originality',
+  // A UCLM capstone part with no place in an IMRaD paper.
+  'translational research',
   'certification',
   'endorsement',
 ])
@@ -291,19 +293,56 @@ export function coerceToTitleHeading(html: string): string {
  * filling IEEE's level 3 `1) Background:` slot must become a level 3 heading,
  * or it would be numbered and styled as a top-level section.
  */
-export function coerceHeadingLevel(html: string, level: 1 | 2 | 3): string {
+export function coerceHeadingLevel(html: string, level: 1 | 2 | 3, title?: string): string {
   const match = /^\s*<h([1-6])([^>]*)>([\s\S]*?)<\/h\1>/i.exec(html)
   if (!match) {
     return html
   }
 
-  const rest = html.slice(match[0].length)
+  // The section's own subheadings move down with it, so "DocEdit" under a chapter that becomes
+  // subsection "C. Related Literature" stays below it instead of standing beside it.
+  const shift = level - Number(match[1])
+  const rest =
+    shift > 0
+      ? html
+          .slice(match[0].length)
+          .replace(/<(\/?)h([1-6])(?=[\s>])/gi, (_tag: string, slash: string, n: string): string =>
+            `<${slash}h${Math.min(Number(n) + shift, 6)}`
+          )
+      : html.slice(match[0].length)
+  if (title !== undefined) {
+    // An IMRaD section takes its IEEE name ("PRESENTATION, ANALYSIS AND INTERPRETATION OF DATA" becomes
+    // "RESULTS AND DISCUSSION"), in capitals when the source heading was written in capitals.
+    const sourceText = match[3].replace(/<[^>]*>/g, '')
+    const shown = /[a-z]/.test(sourceText) || !/[A-Z]/.test(sourceText) ? title : title.toUpperCase()
+    return `<h${level}${match[2]}>${escapeHtml(shown)}</h${level}>${rest}`
+  }
   // An IEEE section is titled by its name alone: "CHAPTER I: INTRODUCTION" becomes "INTRODUCTION"
   // (numbered "I." afterwards). Leading inline tags such as <strong> are kept.
   const inner = match[3].replace(/^((?:<[^>]+>)*)([^<]*)/, (_whole: string, tags: string, text: string): string =>
     tags + stripChapterPrefix(text)
   )
   return `<h${level}${match[2]}>${inner}</h${level}>${rest}`
+}
+
+/** IMRaD(C) sections: a converted paper titles them by their IEEE name, whatever the source called them. */
+const IMRAD_SECTIONS: ReadonlySet<string> = new Set([
+  'introduction',
+  'related literature',
+  'methods',
+  'results and discussion',
+  'conclusion',
+  'recommendations',
+  'references',
+])
+
+/** The sections every IMRaD paper has; only the conclusion (and its recommendations) may be left out. */
+const REQUIRED_SECTIONS: ReadonlySet<string> = new Set(['introduction', 'methods', 'results and discussion', 'references'])
+
+/** The IEEE name a filled slot's heading takes, or undefined to keep the source's own heading. */
+export function imradTitle(section: BlueprintSection): string | undefined {
+  const name = slotMatchName(section)
+  return name !== null && IMRAD_SECTIONS.has(name) ? stripIeeeNumber(section.placeholder) : undefined
 }
 
 /** Marker heading placed above source content that matched no IEEE slot. */
@@ -415,7 +454,9 @@ export function renderScaffoldHtml(
     if (slot.content === null) {
       if (slot.section.block === 'heading') {
         const sub = (slot.section.level ?? 1) > 1
-        if ((sub && parentFilled) || (!sub && options.omitBlankSections)) {
+        // IMRaD's own sections stay even when blank, as guides to fill in; the conclusion is optional.
+        const required = REQUIRED_SECTIONS.has(slotMatchName(slot.section) ?? '')
+        if ((sub && parentFilled) || (!sub && options.omitBlankSections && !required)) {
           skipBody = true
           return ''
         }
@@ -447,7 +488,7 @@ export function renderScaffoldHtml(
     }
 
     if (slot.section.block === 'heading' && slot.section.level) {
-      return coerceHeadingLevel(slot.content, slot.section.level)
+      return coerceHeadingLevel(slot.content, slot.section.level, imradTitle(slot.section))
     }
 
     return slot.content

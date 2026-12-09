@@ -14,6 +14,7 @@ import {
   type SourceSection,
 } from './ieeeScaffold'
 import { applyIeeeCaptionsToDoc } from './ieeeCaptions'
+import { applyIeeeReferencesToDoc } from './ieeeReferences'
 import { applyIeeeNumbering, applyIeeeNumberingToDoc } from './ieeeNumberingCommand'
 
 /** HTML for a single top-level node, using the editor's own schema. */
@@ -341,14 +342,21 @@ export function convertToIeee(editor: Editor): boolean {
 export interface IeeeBuildOptions extends ScaffoldOptions {
   /** Rewrite captions as "Fig. 1." / "TABLE I", numbered in the paper's order, and the text's references with them. */
   ieeeCaptions?: boolean
+  /** Turn an APA reference list and its author-year citations into IEEE numbered references ([1] in order of citation). */
+  ieeeReferences?: boolean
 }
 
 /**
  * How a new IEEE copy is built: the source stays untouched, so the copy holds
  * only the paper. Thesis-only parts and IEEE sections the source has nothing
- * for are left out, and captions and references take IEEE's form.
+ * for are left out, and captions, figure references and the reference list take IEEE's form.
  */
-export const IEEE_COPY_OPTIONS: IeeeBuildOptions = { dropThesisParts: true, omitBlankSections: true, ieeeCaptions: true }
+export const IEEE_COPY_OPTIONS: IeeeBuildOptions = {
+  dropThesisParts: true,
+  omitBlankSections: true,
+  ieeeCaptions: true,
+  ieeeReferences: true,
+}
 
 /**
  * Non-destructively restructures a ProseMirror document into IEEE format with
@@ -373,7 +381,8 @@ export function buildIeeeHtmlFromDoc(
   container.innerHTML = rawHtml
   const parsed = ProseMirrorDOMParser.fromSchema(schema).parse(container)
   const numbered = applyIeeeNumberingToDoc(parsed)
-  const finished = options.ieeeCaptions ? applyIeeeCaptionsToDoc(numbered) : numbered
+  const captioned = options.ieeeCaptions ? applyIeeeCaptionsToDoc(numbered) : numbered
+  const finished = options.ieeeReferences ? applyIeeeReferencesToDoc(captioned) : captioned
 
   const out = document.createElement('div')
   out.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(finished.content))

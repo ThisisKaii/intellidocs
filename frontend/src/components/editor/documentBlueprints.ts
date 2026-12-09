@@ -93,7 +93,11 @@ const APA_7TH: DocumentBlueprint = {
   ],
 }
 
-/** IEEE conference paper: compact, Roman-numeral sections, author block. */
+/**
+ * IEEE conference paper: compact, Roman-numeral sections, author block. The body follows IMRaD(C):
+ * Introduction (with the related literature), Methods, Results and Discussion, an optional
+ * Conclusion (with any recommendations), then the references.
+ */
 const IEEE: DocumentBlueprint = {
   key: 'ieee',
   name: 'IEEE Conference Template',
@@ -113,19 +117,17 @@ const IEEE: DocumentBlueprint = {
     { block: 'paragraph', placeholder: 'State the gap your research addresses.' },
     { block: 'heading', level: 2, placeholder: 'B. Objectives', hint: 'Level 2: italic letter' },
     { block: 'paragraph', placeholder: 'List what this study sets out to do.' },
-    { block: 'heading', level: 3, placeholder: '1) Background:', hint: 'Level 3: italic, run-in' },
-    { block: 'paragraph', placeholder: 'Prior art and the specific problem being solved.' },
-    { block: 'heading', level: 1, placeholder: 'II. Related Literature' },
+    { block: 'heading', level: 2, placeholder: 'C. Related Literature', hint: 'Level 2: italic letter' },
     { block: 'paragraph', placeholder: 'Cite prior work as [1], [2] in order of appearance.' },
-    { block: 'heading', level: 1, placeholder: 'III. Methodology' },
+    { block: 'heading', level: 1, placeholder: 'II. Methods' },
     { block: 'paragraph', placeholder: 'Describe your approach, data and tools in reproducible steps.' },
-    { block: 'heading', level: 1, placeholder: 'IV. Results and Discussion' },
-    { block: 'paragraph', placeholder: 'Report findings with tables and figures.' },
-    { block: 'heading', level: 1, placeholder: 'V. Conclusion' },
-    { block: 'paragraph', placeholder: 'State what the study found.' },
-    { block: 'heading', level: 1, placeholder: 'VI. Recommendations' },
+    { block: 'heading', level: 1, placeholder: 'III. Results and Discussion' },
+    { block: 'paragraph', placeholder: 'Report findings with tables and figures, and interpret them.' },
+    { block: 'heading', level: 1, placeholder: 'IV. Conclusion', hint: 'Optional in IMRaD' },
+    { block: 'paragraph', placeholder: 'State what the study found. Leave this section out if the discussion already closes the paper.' },
+    { block: 'heading', level: 2, placeholder: 'A. Recommendations', hint: 'Optional' },
     { block: 'paragraph', placeholder: 'Suggest improvements and future work.' },
-    { block: 'heading', level: 1, placeholder: 'References' },
+    { block: 'heading', level: 1, placeholder: 'References', hint: 'IEEE numbered list, unnumbered heading' },
     { block: 'paragraph', placeholder: 'IEEE numbered style, in order of citation.' },
   ],
 }

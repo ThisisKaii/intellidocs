@@ -110,7 +110,7 @@ describe('applyIeeeNumbering in the editor', () => {
 
 describe('IEEE scaffold rules', () => {
   it('folds common alternative section names into the IEEE slots', () => {
-    expect(canonicalSectionName('Methodology')).toBe('methodology')
+    expect(canonicalSectionName('Methodology')).toBe('methods')
     expect(canonicalSectionName('II. Results')).toBe('results and discussion')
     expect(canonicalSectionName('Keywords')).toBe('index terms')
     expect(canonicalSectionName('Introduction')).toBe('introduction')
@@ -119,7 +119,7 @@ describe('IEEE scaffold rules', () => {
   it('reads thesis chapter headings as their IEEE section', () => {
     expect(canonicalSectionName('CHAPTER I: INTRODUCTION')).toBe('introduction')
     expect(canonicalSectionName('Chapter 2 - Review of Related Literature')).toBe('related literature')
-    expect(canonicalSectionName('CHAPTER III. METHODOLOGY')).toBe('methodology')
+    expect(canonicalSectionName('CHAPTER III. METHODOLOGY')).toBe('methods')
     expect(canonicalSectionName('CHAPTER IV: RESULTS AND DISCUSSION')).toBe('results and discussion')
     expect(canonicalSectionName('CHAPTER V: CONCLUSION AND RECOMMENDATIONS')).toBe('conclusion')
     expect(canonicalSectionName('CHAPTER I')).toBe('chapter i')
@@ -181,7 +181,7 @@ describe('convertToIeee in the editor', () => {
     expect(text).not.toContain('Author Name')
     const headings = headingTexts(editor)
     expect(headings.some((h) => h.startsWith('I. Introduction'))).toBe(true)
-    expect(headings.some((h) => h.includes('Methodology'))).toBe(true)
+    expect(headings.some((h) => h.includes('Methods'))).toBe(true)
   })
 
   it('maps a thesis manuscript onto the IEEE sections, dropping the chapter labels', () => {
@@ -196,10 +196,12 @@ describe('convertToIeee in the editor', () => {
     convertToIeee(editor)
     const headings = headingTexts(editor)
     expect(headings).toContain('I. INTRODUCTION')
-    expect(headings).toContain('II. REVIEW OF RELATED LITERATURE')
-    expect(headings).toContain('III. METHODOLOGY')
-    expect(headings.some((h) => /^IV\. RESULTS AND DISCUSSION$/.test(h))).toBe(true)
-    expect(headings.some((h) => /CONCLUSION AND RECOMMENDATIONS$/.test(h))).toBe(true)
+    // IMRaD(C): the related literature is part of the introduction, and each section takes its IEEE name.
+    expect(headings).toContain('A. RELATED LITERATURE')
+    expect(headings).toContain('II. METHODS')
+    expect(headings).toContain('III. RESULTS AND DISCUSSION')
+    expect(headings).toContain('IV. CONCLUSION')
+    expect(headings).toContain('REFERENCES')
     expect(headings).not.toContain('Unmapped Content')
     expect(headings.some((h) => /chapter/i.test(h))).toBe(false)
   })
@@ -254,13 +256,13 @@ describe('convertToIeee in the editor', () => {
       'I. INTRODUCTION',
       'Objectives of the Study',
       '1) DEFINITION OF TERMS',
-      'II. REVIEW OF RELATED LITERATURE AND STUDIES',
+      'A. RELATED LITERATURE',
       'DocEdit',
-      'III. RESEARCH METHODOLOGY',
+      'II. METHODS',
       'A. Implementation/Deployment Phase',
-      'IV. PRESENTATION, ANALYSIS AND INTERPRETATION OF DATA',
-      'V. CONCLUSION',
-      'VI. RECOMMENDATIONS',
+      'III. RESULTS AND DISCUSSION',
+      'IV. CONCLUSION',
+      'A. RECOMMENDATIONS',
       'REFERENCES',
     ])
     for (const kept of ['Intro text.', 'Lit text.', 'DocEdit text.', 'Method text.', 'Deploy text.', 'Result text.',
@@ -294,7 +296,7 @@ describe('convertToIeee in the editor', () => {
     const ieeeHtml = buildIeeeHtmlFromDoc(editor.state.doc, editor.schema)
     expect(ieeeHtml).not.toBeNull()
     expect(ieeeHtml).toContain('I. INTRODUCTION')
-    expect(ieeeHtml).toContain('Methodology')
+    expect(ieeeHtml).toContain('Methods')
     expect(ieeeHtml).toContain('Thesis intro.')
     // Original editor content must remain untouched.
     expect(editor.getHTML()).toBe(beforeHtml)
