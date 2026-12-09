@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bookmark, Clock, Eye, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
 import { VersionSnapshotViewer } from './VersionSnapshotViewer'
 import { useAuth } from '@/hooks/useAuth'
@@ -6,6 +6,7 @@ import { PLANS } from '@/lib/planFeatures'
 import { api, type DocumentVersion } from '@/services/api'
 import { diffToHtml } from '@/lib/htmlDiff'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
+import { DOCUMENT_SAVED_EVENT, type DocumentSavedDetail } from '@/lib/documentSavedEvent'
 
 interface HistoryPanelProps {
   documentId: string | undefined
@@ -86,11 +87,14 @@ export default function HistoryPanel({
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [diffingId, setDiffingId] = useState<string | null>(null)
   const [diffHtml, setDiffHtml] = useState<string | null>(null)
+  // A reload after a save refreshes the list in place, without the "Loading history…" flash.
+  const quietReloadRef = useRef(false)
 
   useEffect(() => {
     if (!documentId) return
     let cancelled = false
-    setLoading(true)
+    if (!quietReloadRef.current) setLoading(true)
+    quietReloadRef.current = false
     void api.documents
       .versions(documentId, tabId)
       .then((list) => {
@@ -106,6 +110,26 @@ export default function HistoryPanel({
       cancelled = true
     }
   }, [documentId, tabId, reloadKey])
+
+  // New versions appear without reopening the panel: reload shortly after each save of this
+  // document (the server writes the version just after it answers the save).
+  useEffect(() => {
+    if (!documentId) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onSaved = (event: Event): void => {
+      if ((event as CustomEvent<DocumentSavedDetail>).detail?.documentId !== documentId) return
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        quietReloadRef.current = true
+        setReloadKey((key) => key + 1)
+      }, 1500)
+    }
+    window.addEventListener(DOCUMENT_SAVED_EVENT, onSaved)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener(DOCUMENT_SAVED_EVENT, onSaved)
+    }
+  }, [documentId])
 
   /** Save the document as it is now under a name the user chose. */
   async function saveNamedSnapshot(): Promise<void> {
@@ -251,17 +275,19 @@ export default function HistoryPanel({
           return (
             <div key={v.version_id} style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
               <div
+                data-testid="version-card"
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
+                  flexDirection: 'column',
+                  gap: '0.375rem',
                   padding: '0.5rem 0.625rem',
                   borderRadius: '0.5rem',
                   border: '1px solid var(--border)',
                   backgroundColor: 'var(--card)',
                 }}
               >
-                <Clock style={{ width: '14px', height: '14px', color: 'var(--muted-foreground)', flexShrink: 0 }} />
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <Clock style={{ width: '14px', height: '14px', color: 'var(--muted-foreground)', flexShrink: 0, marginTop: '1px' }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ margin: 0, fontSize: '0.75rem', fontWeight: 600, color: 'var(--foreground)' }}>
                     {v.version_number ? `Version ${v.version_number} — ` : ''}
@@ -316,9 +342,9 @@ export default function HistoryPanel({
                     </p>
                   )}
                   {(v.contributor_names?.length ?? 0) > 0 && (
-                    <p data-testid="version-authors" style={{ margin: '0.125rem 0', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.6875rem', color: 'var(--foreground)' }}>
+                    <p data-testid="version-authors" style={{ margin: '0.125rem 0', display: 'flex', alignItems: 'flex-start', gap: '0.25rem', fontSize: '0.6875rem', color: 'var(--foreground)' }}>
                       <Users style={{ width: '11px', height: '11px', color: 'var(--muted-foreground)', flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ overflowWrap: 'anywhere' }}>
                         Edited by {(v.contributor_names ?? []).map((person) => person.name).join(', ')}
                       </span>
                     </p>
@@ -329,6 +355,8 @@ export default function HistoryPanel({
                     {v.word_count != null && <> · {v.word_count} words</>}
                   </p>
                 </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.375rem' }}>
                 <button
                   type="button"
                   onClick={() => setViewing(v)}
@@ -370,6 +398,7 @@ export default function HistoryPanel({
                   <RotateCcw style={{ width: '12px', height: '12px' }} />
                   Restore
                 </button>
+                </div>
               </div>
               {diffingId === v.version_id && diffHtml && (
                 <div

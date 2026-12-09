@@ -1,4 +1,5 @@
 import { hasBodyText } from '@/lib/bodyText'
+import { announceDocumentSaved } from '@/lib/documentSavedEvent'
 import { professorFeaturesEnabled } from '@/lib/features'
 import { feedbackBlock } from '@/lib/feedbackBlock'
 import { useEffect, useRef, useState, useCallback, useMemo, type ChangeEvent } from 'react'
@@ -2158,6 +2159,7 @@ export default function Document(): JSX.Element {
       // back (it used to overwrite them in the editor), and say Saved only once nothing waits to be saved.
       saveRetryCountRef.current = 0
       setSaveStatus(pendingSaveRef.current ? 'unsaved' : 'saved')
+      announceDocumentSaved(id)
       // Keep in sync with Drive: after a save, at most once every 5 minutes.
       if (driveSyncRef.current && Date.now() - lastDriveSaveRef.current > 5 * 60 * 1000) void saveToDrive(true)
       setStorageFull(false)
