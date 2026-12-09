@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express'
+import { isProduction } from '../utils/env'
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
@@ -10,7 +11,7 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
  */
 export function localOnly(req: Request, res: Response, next: NextFunction): void {
   const address = req.socket.remoteAddress ?? ''
-  if (process.env.NODE_ENV === 'production' || !LOOPBACK_ADDRESSES.has(address)) {
+  if (isProduction() || !LOOPBACK_ADDRESSES.has(address)) {
     res.status(404).json({ error: 'Route not found' })
     return
   }

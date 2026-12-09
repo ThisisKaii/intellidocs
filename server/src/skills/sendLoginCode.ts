@@ -1,9 +1,10 @@
 import { createLoginCode, LOGIN_CODE_TTL_SECONDS } from '../models/loginCodeModel'
 import { isMailConfigured, sendMail } from '../models/mailModel'
+import { isProduction } from '../utils/env'
 
 /** True when codes are printed to the server log instead of emailed (local development only). */
 export function loginCodeDevEcho(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.LOGIN_CODE_DEV_ECHO === 'true' && env.NODE_ENV !== 'production'
+  return env.LOGIN_CODE_DEV_ECHO === 'true' && !isProduction(env)
 }
 
 /**
@@ -15,7 +16,7 @@ export const EMAIL_CODES_PAUSED_IN_PRODUCTION = true
 
 /** True when the email-code step can run: mail is set up, or codes are echoed in development. */
 export function loginCodeAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (EMAIL_CODES_PAUSED_IN_PRODUCTION && env.NODE_ENV === 'production') return false
+  if (EMAIL_CODES_PAUSED_IN_PRODUCTION && isProduction(env)) return false
   return isMailConfigured(env) || loginCodeDevEcho(env)
 }
 

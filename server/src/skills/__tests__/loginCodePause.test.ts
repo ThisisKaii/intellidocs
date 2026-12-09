@@ -11,3 +11,9 @@ describe('loginCodeAvailable while email codes are paused', () => {
     expect(loginCodeAvailable({ NODE_ENV: 'development' })).toBe(true)
   })
 })
+
+describe('loginCodeAvailable on Render', () => {
+  it('is off when Render runs it without NODE_ENV=production', () => {
+    expect(loginCodeAvailable({ RENDER: 'true' })).toBe(false)
+  })
+})

@@ -23,6 +23,7 @@ import reviewRoutes from './routes/reviewRoutes'
 import billingRoutes from './routes/billingRoutes'
 import usageRoutes from './routes/usageRoutes'
 import devReviewRoutes from './routes/devReviewRoutes'
+import { isProduction } from './utils/env'
 import mcpRouter from './mcp/mcpServer'
 import { authMiddleware, requireApprovedProfessor } from './middleware/authMiddleware'
 import { requireProfessorFeatures } from './middleware/featureGate'
@@ -72,7 +73,7 @@ app.use('/reviews', authMiddleware, reviewRoutes)
 app.use('/billing', authMiddleware, billingRoutes)
 app.use('/usage', authMiddleware, usageRoutes)
 // No login: mounted only outside production, and each route also checks the caller is local.
-if (process.env.NODE_ENV !== 'production') {
+if (!isProduction()) {
   app.use('/dev/reviews', devReviewRoutes)
 }
 app.use('/mcp', authMiddleware, mcpRouter)
