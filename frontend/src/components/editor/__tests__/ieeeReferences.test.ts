@@ -3,7 +3,7 @@ import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 
 import { buildIeeeHtmlFromDoc } from '../ieeeConvertCommand'
-import { applyIeeeReferencesToDoc, formatIeeeReference, parseApaReference } from '../ieeeReferences'
+import { abbreviateVenue, applyIeeeReferencesToDoc, formatIeeeReference, parseApaReference } from '../ieeeReferences'
 
 function createEditor(content: string): Editor {
   return new Editor({ extensions: [StarterKit], content })
@@ -24,33 +24,49 @@ const CLOTWORTHY =
 
 const line = (ref: string, n: number): string => formatIeeeReference(parseApaReference(ref)!, n).join('')
 
+describe('IEEE venue abbreviations', () => {
+  it('follows the guide: listed words abbreviated, small words dropped, one-word titles whole', () => {
+    expect(abbreviateVenue('Proceedings of the 1996 Robotics and Automation Conference')).toBe('Proc. 1996 Robot. Automat. Conf.')
+    expect(abbreviateVenue('IEEE Transactions on Biomedical Engineering')).toBe('IEEE Trans. Biomed. Eng.')
+    expect(abbreviateVenue('Science')).toBe('Science')
+    expect(abbreviateVenue('Proceedings of the VLDB Endowment')).toBe('Proc. VLDB Endowment')
+  })
+})
+
 describe('IEEE reference entries', () => {
-  it('writes a journal article the IEEE way', () => {
+  it('cites AAAI proceedings, which APA writes like a journal, as proceedings with an abbreviated name', () => {
     expect(line(MATHUR, 1)).toBe(
       '[1] P. Mathur, R. Jain, J. Gu, F. Dernoncourt, D. Manocha, and V. I. Morariu, “DocEdit: Language-guided document editing,” ' +
-        'Proceedings of the AAAI Conference on Artificial Intelligence, vol. 37, no. 2, pp. 1914–1922, 2023, doi: 10.1609/aaai.v37i2.25282.'
+        'in Proc. AAAI Conf. Artif. Intell., vol. 37, no. 2, 2023, pp. 1914–1922, doi: 10.1609/aaai.v37i2.25282.'
     )
   })
 
   it('writes a proceedings paper with "in" and the pages after the year', () => {
     expect(line(RAHEJA, 2)).toBe(
       '[2] V. Raheja, D. Kumar, R. Koo, and D. Kang, “CoEdIT: Text editing by task-specific instruction tuning,” in ' +
-        'Findings of the Association for Computational Linguistics: EMNLP 2023, 2023, pp. 5274–5291, doi: 10.18653/v1/2023.findings-emnlp.350.'
+        'Findings Assoc. Comput. Linguistics: EMNLP 2023, 2023, pp. 5274–5291, doi: 10.18653/v1/2023.findings-emnlp.350.'
     )
   })
 
-  it('keeps a group author and gives a plain link as [Online]', () => {
-    expect(line(OPENAI, 3)).toBe('[3] OpenAI, “GPT-4 technical report,” arXiv, 2023. [Online]. Available: https://arxiv.org/abs/2303.08774')
+  it('keeps a group author and cites an arXiv preprint by its number', () => {
+    expect(line(OPENAI, 3)).toBe('[3] OpenAI, “GPT-4 technical report,” 2023, arXiv:2303.08774.')
+  })
+
+  it('gives any other link as [Online]. Available:, with no full stop after the URL', () => {
+    const ref = 'World Wide Web Consortium. (2023). Web content accessibility guidelines 2.2. W3C. https://www.w3.org/TR/WCAG22/'
+    expect(line(ref, 7)).toBe(
+      '[7] World Wide Web Consortium, “Web content accessibility guidelines 2.2,” W3C, 2023. [Online]. Available: https://www.w3.org/TR/WCAG22/'
+    )
   })
 
   it('handles a question title, an article number, a suffix and more than six authors', () => {
     expect(line(DAVID, 4)).toBe(
       '[4] I. David and R. Gelbard, “Does agile methodology fit all characteristics of software projects? Review and analysis,” ' +
-        'Empirical Software Engineering, vol. 28, no. 4, Art. no. 105, 2023, doi: 10.1007/s10664-023-10334-7.'
+        'Empirical Softw. Eng., vol. 28, no. 4, 2023, Art. no. 105, doi: 10.1007/s10664-023-10334-7.'
     )
-    expect(line(SAMORTIN, 5)).toMatch(/^\[5\] M\. Samortin, L\. Corcuera, A\. Alvarez, Jr\., and H\. Palmero, “Education/)
+    expect(line(SAMORTIN, 5)).toMatch(/^\[5\] M\. Samortin, L\. Corcuera, A\. Alvarez Jr\., and H\. Palmero, “Education/)
     expect(line(CLOTWORTHY, 6)).toMatch(/^\[6\] A\. Clotworthy et al\., “Saving time/)
-    expect(line(CLOTWORTHY, 6)).toContain('BMC Medicine, vol. 21, Art. no. 172, 2023')
+    expect(line(CLOTWORTHY, 6)).toContain('BMC Med., vol. 21, 2023, Art. no. 172, doi:')
   })
 })
 
@@ -83,7 +99,15 @@ describe('IEEE references in a copy', () => {
     out.descendants((node) => {
       if (node.isText && node.marks.some((mark) => mark.type.name === 'italic')) italic.push(node.text ?? '')
     })
-    expect(italic).toContain('Proceedings of the AAAI Conference on Artificial Intelligence')
+    expect(italic).toContain('Proc. AAAI Conf. Artif. Intell.')
+  })
+
+  it('writes adjacent numbers out instead of as a range', () => {
+    const doc = createEditor(
+      '<p>Editors (Raheja et al., 2023; Mathur et al., 2023; David & Gelbard, 2023).</p><h1>References</h1>' +
+        `<p>${MATHUR}</p><p>${RAHEJA}</p><p>${DAVID}</p>`
+    ).state.doc
+    expect(applyIeeeReferencesToDoc(doc).firstChild?.textContent).toBe('Editors [1], [2], [3].')
   })
 
   it('leaves a list that is already numbered alone', () => {
@@ -99,5 +123,13 @@ describe('IEEE references in a copy', () => {
     const html = buildIeeeHtmlFromDoc(editor.state.doc, editor.schema) ?? ''
     expect(html).toContain('See Raheja et al. [1].')
     expect(html).toContain('[1] V. Raheja')
+  })
+})
+
+describe('IEEE journals named Proceedings', () => {
+  it('keeps the VLDB Endowment journal a journal, without "in"', () => {
+    const ref =
+      'Singh, M., Cambronero, J., Gulwani, S., Le, V., Negreanu, C., Raza, M., & Verbruggen, G. (2023). Cornet: Learning table formatting rules by example. Proceedings of the VLDB Endowment, 16(10), 2632–2644. https://doi.org/10.14778/3603581.3603600'
+    expect(line(ref, 11)).toContain('” Proc. VLDB Endowment, vol. 16, no. 10, pp. 2632–2644, 2023, doi:')
   })
 })

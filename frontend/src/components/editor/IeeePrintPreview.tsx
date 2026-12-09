@@ -5,6 +5,7 @@ import { Printer, X } from 'lucide-react'
 import katex from 'katex'
 import { groupBySpan } from './ieeeSpan'
 import { abstractEndIndex, frontMatterEndIndex, groupAuthorLines } from './ieeeFrontMatter'
+import { isReferencesHeading, referenceColumnInches, referenceNumber, splitReferenceLabel } from './ieeeReferenceLayout'
 
 interface IeeePrintPreviewProps {
   /** The document's HTML as stored by the editor. */
@@ -59,6 +60,10 @@ html, body { margin: 0; }
 /* The Word export puts 3pt after a paragraph; the preview matches it so the two agree. */
 .ieee-doc .ieee-body p { margin: 0 0 3pt; text-indent: 0.2in; }
 .ieee-doc .ieee-body [data-caption-kind] { font-size: 8pt; text-align: center; text-indent: 0; }
+/* References: "[n]" flush left in a column of its own, the entry hanging beside it (IEEE Reference Guide,
+   II. Style), at the Word export's 9pt. */
+.ieee-doc .ieee-body p.ieee-ref { font-size: 9pt; text-indent: 0; padding-left: var(--ieee-ref-column, 0.25in); margin: 0 0 2pt; }
+.ieee-doc .ieee-ref-num { display: inline-block; width: var(--ieee-ref-column, 0.25in); margin-left: calc(-1 * var(--ieee-ref-column, 0.25in)); }
 /* A table, figure or equation the author runs across both columns, with its caption. */
 .ieee-doc .ieee-span { column-span: all; margin: 6pt 0; }
 .ieee-doc .ieee-span p[data-caption-kind] { margin: 0 0 3pt; }
@@ -108,6 +113,29 @@ function frontHtml(front: Element[]): string {
 }
 
 /**
+ * Marks the entries under the References heading and puts each "[n]" in a span of its own, so the
+ * numbers form a column and the entries hang beside them.
+ */
+function markReferences(blocks: Element[]): void {
+  let inReferences = false
+  blocks.forEach((el) => {
+    const level = /^H([1-6])$/.exec(el.tagName)
+    if (level) {
+      if (level[1] === '1') inReferences = isReferencesHeading(el.textContent ?? '')
+      return
+    }
+    if (!inReferences || el.tagName !== 'P') return
+    const split = splitReferenceLabel(el)
+    if (!split) return
+    const number = el.ownerDocument.createElement('span')
+    number.className = 'ieee-ref-num'
+    number.textContent = split.label
+    el.replaceChildren(number, ...Array.from(split.body.childNodes))
+    el.classList.add('ieee-ref')
+  })
+}
+
+/**
  * Splits document HTML into the full-width front matter (title and authors) and
  * the two-column body, which opens with the Abstract and Index Terms, wrapped in
  * the IEEE layout.
@@ -128,6 +156,7 @@ export function buildIeeeLayoutHtml(html: string): string {
   blocks.slice(frontEnd, abstractEnd).forEach((el) => {
     if (el.tagName === 'P') el.classList.add('ieee-abstract')
   })
+  markReferences(blocks.slice(frontEnd))
   const front = frontHtml(blocks.slice(0, frontEnd))
   // Blocks marked full width (with their captions) run across both columns; the rest flow in two.
   const body = groupBySpan(blocks.slice(frontEnd))
@@ -136,7 +165,8 @@ export function buildIeeeLayoutHtml(html: string): string {
       return group.full ? `<div class="ieee-span">${markup}</div>` : markup
     })
     .join('')
-  return `<div class="ieee-doc"><div class="ieee-front">${front}</div><div class="ieee-body">${body}</div></div>`
+  const column = referenceColumnInches(Math.max(0, ...blocks.map((el) => referenceNumber(el.textContent ?? '') ?? 0)))
+  return `<div class="ieee-doc" style="--ieee-ref-column: ${column}in"><div class="ieee-front">${front}</div><div class="ieee-body">${body}</div></div>`
 }
 
 /**

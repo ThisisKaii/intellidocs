@@ -56,9 +56,9 @@ function parseAuthors(text: string): { families: string[]; authors: string[] } {
   for (const token of tokens) {
     if (INITIALS.test(token) && families.length > 0) {
       const last = authors.length - 1
-      // "Jr." stays after the name: "A. Alvarez, Jr."
+      // "Jr." stays after the name with no comma, as IEEE writes it: "A. Alvarez Jr."
       authors[last] = /^(?:Jr|Sr|II|III|IV)\.?$/.test(token)
-        ? `${authors[last]}, ${token}`
+        ? `${authors[last]} ${token}`
         : `${token.replace(/\s*-\s*/g, '-').replace(/\.(?=[A-Z])/g, '. ')} ${authors[last]}`
       continue
     }
@@ -139,27 +139,165 @@ function quotedTitle(title: string): string {
   return /[?!]$/.test(bare) ? `“${bare}”` : `“${bare},”`
 }
 
-/** One IEEE entry as runs of text, the venue in italics: [before, venue, after]. */
+/**
+ * The IEEE Reference Guide's "Common Abbreviations of Words in References" (V 3.28.2025), with the
+ * ordinals of its conference section. A word not listed is written out, as the guide says.
+ */
+const WORD_ABBREVIATIONS: Readonly<Record<string, string>> = {
+  abstracts: 'Abstr.', academy: 'Acad.', accelerator: 'Accel.', acoustics: 'Acoust.', active: 'Act.',
+  administration: 'Admin.', administrative: 'Administ.', advanced: 'Adv.', aeronautics: 'Aeronaut.',
+  aerospace: 'Aerosp.', affective: 'Affect.', africa: 'Afr.', african: 'Afr.', aircraft: 'Aircr.',
+  algebraic: 'Algebr.', american: 'Amer.', analysis: 'Anal.', annals: 'Ann.', annual: 'Annu.', apparatus: 'App.',
+  applications: 'Appl.', applied: 'Appl.', approximate: 'Approx.', architecture: 'Archit.', archive: 'Arch.',
+  archives: 'Arch.', article: 'Art.', artificial: 'Artif.', assembly: 'Assem.', association: 'Assoc.',
+  astronomy: 'Astron.', astronautics: 'Astronaut.', astrophysics: 'Astrophys.', atmosphere: 'Atmos.', atomic: 'At.',
+  atoms: 'At.', australasian: 'Australas.', australia: 'Aust.', automatic: 'Autom.', automation: 'Automat.',
+  automotive: 'Automot.', autonomous: 'Auton.',
+  behavior: 'Behav.', behavioral: 'Behav.', belgian: 'Belg.', biochemical: 'Biochem.', bioinformatics: 'Bioinf.',
+  biology: 'Biol.', biological: 'Biol.', biomedical: 'Biomed.', biophysics: 'Biophys.', british: 'Brit.',
+  broadcasting: 'Broadcast.', bulletin: 'Bull.', bureau: 'Bur.', business: 'Bus.',
+  canadian: 'Can.', ceramic: 'Ceram.', chemical: 'Chem.', chinese: 'Chin.', climatology: 'Climatol.',
+  clinical: 'Clin.', cognitive: 'Cogn.', colloquium: 'Colloq.', communications: 'Commun.', company: 'Co.',
+  compatibility: 'Compat.', component: 'Compon.', components: 'Compon.', computational: 'Comput.',
+  computer: 'Comput.', computers: 'Comput.', computing: 'Comput.', condensed: 'Condens.', conference: 'Conf.',
+  congress: 'Congr.', consumer: 'Consum.', conversion: 'Convers.', convention: 'Conv.',
+  correspondence: 'Corresp.', critical: 'Crit.', crystal: 'Cryst.', crystallography: 'Crystallogr.',
+  cybernetics: 'Cybern.',
+  decision: 'Decis.', delivery: 'Del.', department: 'Dept.', design: 'Des.', detector: 'Detect.',
+  development: 'Develop.', developmental: 'Develop.', differential: 'Differ.', digest: 'Dig.', digital: 'Digit.',
+  disclosure: 'Discl.', discussions: 'Discuss.', dissertations: 'Diss.', distributed: 'Distrib.', dynamics: 'Dyn.',
+  earthquake: 'Earthq.', economic: 'Econ.', economics: 'Econ.', edition: 'Ed.', education: 'Educ.',
+  electrical: 'Elect.', electrification: 'Electrific.', electromagnetic: 'Electromagn.',
+  electroacoustic: 'Electroacoust.', electronic: 'Electron.', emerging: 'Emerg.', engineering: 'Eng.',
+  environment: 'Environ.', equations: 'Equ.', equipment: 'Equip.', ergonomics: 'Ergonom.', european: 'Eur.',
+  evaluation: 'Eval.', evolutionary: 'Evol.', exhibition: 'Exhib.', experimental: 'Exp.', exploratory: 'Explor.',
+  exposition: 'Expo.', express: 'Exp.',
+  fabrication: 'Fabr.', faculty: 'Fac.', ferroelectrics: 'Ferroelect.', francais: 'Fr.', french: 'Fr.',
+  frequency: 'Freq.', foundation: 'Found.', fundamental: 'Fundam.',
+  generation: 'Gener.', geology: 'Geol.', geophysics: 'Geophys.', geoscience: 'Geosci.', graphics: 'Graph.',
+  guidance: 'Guid.',
+  harmonic: 'Harmon.', harmonics: 'Harmon.', history: 'Hist.', horizon: 'Horiz.', hungary: 'Hung.',
+  hungarian: 'Hung.', hydraulics: 'Hydraul.', hydrology: 'Hydrol.',
+  illuminating: 'Illum.', imaging: 'Imag.', industrial: 'Ind.', information: 'Inf.', informatics: 'Inform.',
+  innovation: 'Innov.', institute: 'Inst.', instrument: 'Instrum.', instrumentation: 'Instrum.',
+  insulation: 'Insul.', integrated: 'Integr.', intelligence: 'Intell.', intelligent: 'Intell.',
+  interactions: 'Interact.', international: 'Int.', isotopes: 'Isot.', israel: 'Isr.',
+  japan: 'Jpn.', journal: 'J.', knowledge: 'Knowl.',
+  laboratory: 'Lab.', laboratories: 'Lab.', language: 'Lang.', learning: 'Learn.', letter: 'Lett.',
+  letters: 'Lett.', lightwave: 'Lightw.', logic: 'Log.', logical: 'Log.', luminescence: 'Lumin.',
+  machine: 'Mach.', magazine: 'Mag.', magnetics: 'Magn.', management: 'Manage.', managing: 'Manag.',
+  manufacturing: 'Manuf.', marine: 'Mar.', material: 'Mater.', mathematical: 'Math.', mathematics: 'Math.',
+  measurement: 'Meas.', mechanical: 'Mech.', medical: 'Med.', medicine: 'Med.', metals: 'Met.',
+  metallurgy: 'Metall.', meteorology: 'Meteorol.', metropolitan: 'Metrop.', mexican: 'Mex.', mexico: 'Mex.',
+  microelectromechanical: 'Microelectromech.', microgravity: 'Microgr.', microscopy: 'Microsc.',
+  microwave: 'Microw.', microwaves: 'Microw.', military: 'Mil.', modeling: 'Model.', molecular: 'Mol.',
+  monitoring: 'Monit.', multiphysics: 'Multiphys.',
+  nanobioscience: 'Nanobiosci.', nanotechnology: 'Nanotechnol.', national: 'Nat.', naval: 'Nav.',
+  navigation: 'Navig.', network: 'Netw.', networking: 'Netw.', newsletter: 'Newslett.',
+  nondestructive: 'Nondestruct.', nuclear: 'Nucl.', numerical: 'Numer.',
+  observations: 'Observ.', oceanic: 'Ocean.', oceanography: 'Oceanogr.', occupation: 'Occupat.',
+  operational: 'Oper.', optical: 'Opt.', optics: 'Opt.', optimization: 'Optim.', organization: 'Org.',
+  packaging: 'Packag.', particle: 'Part.', patent: 'Pat.', performance: 'Perform.', personal: 'Pers.',
+  philosophical: 'Philos.', photonics: 'Photon.', photovoltaics: 'Photovolt.', physics: 'Phys.',
+  physiology: 'Physiol.', planetary: 'Planet.', pneumatics: 'Pneum.', pollution: 'Pollut.', polymer: 'Polym.',
+  polytechnic: 'Polytech.', practice: 'Pract.', precision: 'Precis.', principles: 'Princ.', proceedings: 'Proc.',
+  processing: 'Process.', production: 'Prod.', productivity: 'Productiv.', programmable: 'Program.',
+  programming: 'Program.', progress: 'Prog.', propagation: 'Propag.', psychology: 'Psychol.',
+  quality: 'Qual.', quarterly: 'Quart.',
+  radiation: 'Radiat.', radiology: 'Radiol.', reactor: 'React.', receivers: 'Receiv.', recognition: 'Recognit.',
+  record: 'Rec.', rehabilitation: 'Rehabil.', reliability: 'Rel.', report: 'Rep.', research: 'Res.',
+  resonance: 'Reson.', resources: 'Resour.', review: 'Rev.', robotics: 'Robot.', royal: 'Roy.',
+  safety: 'Saf.', satellite: 'Satell.', scandinavian: 'Scand.', science: 'Sci.', section: 'Sect.',
+  security: 'Secur.', seismology: 'Seismol.', selected: 'Sel.', semiconductor: 'Semicond.', sensing: 'Sens.',
+  series: 'Ser.', simulation: 'Simul.', singapore: 'Singap.', sistema: 'Sist.', society: 'Soc.',
+  sociological: 'Sociol.', software: 'Softw.', solar: 'Sol.', soviet: 'Sov.', spectroscopy: 'Spectrosc.',
+  spectrum: 'Spectr.', speculations: 'Specul.', statistics: 'Statist.', structure: 'Struct.', studies: 'Stud.',
+  superconductivity: 'Supercond.', supplement: 'Suppl.', surface: 'Surf.', survey: 'Surv.',
+  sustainable: 'Sustain.', symposium: 'Symp.', systems: 'Syst.',
+  technical: 'Tech.', techniques: 'Techn.', technology: 'Technol.', telecommunications: 'Telecommun.',
+  television: 'Telev.', temperature: 'Temp.', terrestrial: 'Terr.', theorem: 'Thm.', theoretical: 'Theor.',
+  transactions: 'Trans.', translation: 'Transl.', transmission: 'Transmiss.', transportation: 'Transp.',
+  tutorials: 'Tut.',
+  ultrasonic: 'Ultrason.', university: 'Univ.', vacuum: 'Vac.', vehicular: 'Veh.', vibration: 'Vib.',
+  vision: 'Vis.', visual: 'Vis.', volume: 'Vol.', welding: 'Weld.', working: 'Work.',
+  first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th', sixth: '6th', seventh: '7th',
+  eighth: '8th', ninth: '9th', tenth: '10th',
+}
+
+/** Articles, prepositions and conjunctions the guide leaves out of an abbreviated name ("of the", "on", "and"). */
+const DROPPED_WORDS: ReadonlySet<string> = new Set(['a', 'an', 'the', 'of', 'on', 'for', 'in', 'at', 'to', 'and', '&'])
+
+/**
+ * A periodical or conference name abbreviated the IEEE way: "Proceedings of the 1996 Robotics and
+ * Automation Conference" becomes "Proc. 1996 Robot. Automat. Conf.". A one-word title is written
+ * out ("Science"), and a word the guide does not list stays whole.
+ */
+export function abbreviateVenue(venue: string): string {
+  const words = venue.trim().split(/\s+/)
+  if (words.length <= 1) return venue.trim()
+  return words
+    .map((word, index) => {
+      const match = /^([(\[]?)([A-Za-z]+)([)\]:,]*)$/.exec(word)
+      if (!match) return word
+      const [, open, bare, close] = match
+      const lower = bare.toLowerCase()
+      // A small word goes, unless it opens the name or follows a colon ("Findings: A ...").
+      if (DROPPED_WORDS.has(lower) && index > 0 && !open && !close && !/:$/.test(words[index - 1])) return ''
+      // An acronym or a capitalised name the guide does not list (EMNLP, AAAI, VLDB, BMC) stays as written.
+      const listed = WORD_ABBREVIATIONS[lower]
+      if (listed) return `${open}${listed}${close}`
+      if (/ology$/i.test(bare) && bare.length > 6) return `${open}${bare.replace(/ology$/i, 'ol.')}${close}`
+      if (/graphy$/i.test(bare) && bare.length > 7) return `${open}${bare.replace(/graphy$/i, 'gr.')}${close}`
+      return word
+    })
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** "p. 5" or "pp. 32–38". */
+function pageText(pages: string | undefined): string | null {
+  if (!pages) return null
+  const clean = pages.replace(/\s*-\s*/g, '–')
+  return `${clean.includes('–') ? 'pp.' : 'p.'} ${clean}`
+}
+
+/**
+ * One IEEE entry as runs of text, the venue in italics: [before, venue, after]. Formats follow the
+ * IEEE Reference Guide:
+ * - periodical: “Title,” Abbrev. Periodical, vol. x, no. x, pp. xxx–xxx, year, doi: xxx.
+ *   (an article number goes after the year: "2023, Art. no. 172")
+ * - conference: “Title,” in Abbrev. Name of Conf., year, pp. xxx–xxx, doi: xxx.
+ * - arXiv: “Title,” year, arXiv:xxxx.xxxxx.
+ * - other online: “Title,” Source, year. [Online]. Available: URL
+ */
 export function formatIeeeReference(ref: ParsedReference, number: number): [string, string, string] {
-  const before = `[${number}] ${ieeeAuthorList(ref.authors)}, ${quotedTitle(ref.title)} ${ref.kind === 'conference' ? 'in ' : ''}`
+  const head = `[${number}] ${ieeeAuthorList(ref.authors)}, ${quotedTitle(ref.title)} `
+  const arxiv = ref.url ? /arxiv\.org\/(?:abs|pdf)\/([^\s?#]+?)(?:\.pdf)?$/i.exec(ref.url) : null
+  if (arxiv && !ref.doi) return [head, '', `${ref.year}, arXiv:${arxiv[1]}.`]
+
+  // APA writes some conference proceedings (AAAI) like a journal; IEEE cites them as proceedings, with "in".
+  // Journals named "Proceedings" (Proc. VLDB Endowment, Proc. IEEE, PNAS) stay journals.
+  const proceedings =
+    ref.kind === 'conference' ||
+    (/^proceedings\b/i.test(ref.venue) && /\b(?:conference|symposium|workshop|meeting|congress)\b/i.test(ref.venue))
+  const venue = abbreviateVenue(ref.venue)
   const parts: string[] = []
-  const pages = ref.pages?.replace(/\s*-\s*/g, '–')
-  if (ref.kind === 'journal') {
-    if (ref.volume) parts.push(`vol. ${ref.volume}`)
-    if (ref.issue) parts.push(`no. ${ref.issue}`)
-    if (ref.articleNumber) parts.push(`Art. no. ${ref.articleNumber}`)
-    if (pages) parts.push(`${pages.includes('–') ? 'pp.' : 'p.'} ${pages}`)
+  const pages = pageText(ref.pages)
+  if (ref.volume) parts.push(`vol. ${ref.volume}`)
+  if (ref.issue) parts.push(`no. ${ref.issue}`)
+  if (proceedings) {
     parts.push(ref.year)
-  } else if (ref.kind === 'conference') {
-    parts.push(ref.year)
-    if (pages) parts.push(`${pages.includes('–') ? 'pp.' : 'p.'} ${pages}`)
+    if (pages) parts.push(pages)
   } else {
+    if (pages) parts.push(pages)
     parts.push(ref.year)
   }
+  if (ref.articleNumber) parts.push(`Art. no. ${ref.articleNumber}`)
   if (ref.doi) parts.push(`doi: ${ref.doi}`)
-  let after = `${ref.venue ? ', ' : ''}${parts.join(', ')}.`
+  let after = `${venue ? ', ' : ''}${parts.join(', ')}.`
+  // A plain link ends the entry without a full stop, as the guide writes URLs.
   if (!ref.doi && ref.url) after += ` [Online]. Available: ${ref.url}`
-  return [before, ref.venue, after]
+  return [`${head}${proceedings ? 'in ' : ''}`, venue, after]
 }
 
 /** "(Mathur et al., 2023; Raheja et al., 2023)": one or more author-year citations in brackets. */
@@ -178,17 +316,13 @@ function citationKey(cite: string): string | null {
   return match ? keyOf(match[1], match[2]) : null
 }
 
-/** "[1], [3]" or a run written "[1]–[3]". */
+/** "[1], [3]": the bracketed numbers of one citation, in order. */
 function bracketList(numbers: number[]): string {
-  const sorted = [...new Set(numbers)].sort((a, b) => a - b)
-  const out: string[] = []
-  for (let i = 0; i < sorted.length; i += 1) {
-    let j = i
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j += 1
-    out.push(j - i >= 2 ? `[${sorted[i]}]–[${sorted[j]}]` : sorted.slice(i, j + 1).map((n) => `[${n}]`).join(', '))
-    i = j
-  }
-  return out.join(', ')
+  // The guide writes every number out: "[1], [2], [3]", never a range "[1]–[3]".
+  return [...new Set(numbers)]
+    .sort((a, b) => a - b)
+    .map((n) => `[${n}]`)
+    .join(', ')
 }
 
 interface Edit {

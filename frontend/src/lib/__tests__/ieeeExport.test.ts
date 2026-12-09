@@ -70,3 +70,14 @@ describe('buildIeeeDocxBlob', () => {
   })
 })
 
+
+describe('IEEE reference list in the Word export', () => {
+  it('sets "[n]" flush left with a tab to a hanging indent, so the entries form a column', async () => {
+    const xml = await documentXml(await buildIeeeDocxBlob(SAMPLE_HTML, 'Sample'))
+    const entry = /<w:p>(?:(?!<\/w:p>).)*A\. Author(?:(?!<\/w:p>).)*<\/w:p>/s.exec(xml)?.[0] ?? ''
+    expect(entry).toContain('<w:ind w:left="360" w:hanging="360"/>')
+    expect(entry).toMatch(/<w:tab w:val="left" w:pos="360"\/>/)
+    expect(entry).toMatch(/<w:t xml:space="preserve">\[1\]<\/w:t>.*<w:tab\/>.*A\. Author/s)
+    expect(entry).not.toContain('[1] A.')
+  })
+})

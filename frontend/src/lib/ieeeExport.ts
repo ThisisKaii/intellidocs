@@ -20,6 +20,12 @@ import type {
 import { latexToMath } from './latexToMath'
 import { groupBySpan } from '@/components/editor/ieeeSpan'
 import { groupAuthorLines } from '@/components/editor/ieeeFrontMatter'
+import {
+  isReferencesHeading,
+  referenceColumnInches,
+  referenceNumber,
+  splitReferenceLabel,
+} from '@/components/editor/ieeeReferenceLayout'
 
 type Docx = typeof import('docx')
 type Block = DocxParagraph | DocxTable
@@ -177,11 +183,17 @@ function isFrontLabel(text: string): boolean {
 }
 
 /** Builds the body blocks for one non-front-matter element. */
-function bodyBlocks(D: Docx, el: HTMLElement, inReferences: { value: boolean }): Block[] {
+/** Whether the walk is inside the reference list, and how wide its number column is (twips). */
+interface ReferenceState {
+  value: boolean
+  column: number
+}
+
+function bodyBlocks(D: Docx, el: HTMLElement, inReferences: ReferenceState): Block[] {
   const tag = el.tagName.toLowerCase()
   if (/^h[1-6]$/.test(tag)) {
     const level = Number(tag[1])
-    const isRefs = level === 1 && /^references$/i.test(textOf(el))
+    const isRefs = level === 1 && isReferencesHeading(textOf(el))
     inReferences.value = isRefs || (inReferences.value && level > 1)
     if (level === 1) {
       return [
@@ -208,11 +220,23 @@ function bodyBlocks(D: Docx, el: HTMLElement, inReferences: { value: boolean }):
       return [paragraphFrom(D, el, { size: 18 }, { alignment: D.AlignmentType.CENTER, spacing: { after: 120 } })]
     }
     if (inReferences.value) {
+      // "[n]" flush left in a column of its own, the entry's text hanging beside it (IEEE Reference Guide, II. Style).
+      const column = inReferences.column
+      const split = splitReferenceLabel(el)
+      const children: ParagraphChild[] = split
+        ? [
+            new D.TextRun({ text: split.label, font: FONT, size: 18 }),
+            new D.TextRun({ children: [new D.Tab()], font: FONT, size: 18 }),
+            ...inlineChildren(D, split.body, { size: 18 }),
+          ]
+        : inlineChildren(D, el, { size: 18 })
       return [
-        paragraphFrom(D, el, { size: 18 }, {
+        new D.Paragraph({
           alignment: D.AlignmentType.JUSTIFIED,
-          indent: { left: 360, hanging: 360 },
+          indent: { left: column, hanging: column },
+          tabStops: [{ type: D.TabStopType.LEFT, position: column }],
           spacing: { after: 40 },
+          children,
         }),
       ]
     }
@@ -331,7 +355,8 @@ export async function buildIeeeDocxBlob(html: string, title: string): Promise<Bl
 
   // The body runs in two columns; a table, figure or equation marked full width (with its caption) is a
   // single-column run of its own between two-column runs, as in an IEEE paper.
-  const references = { value: false }
+  const largestReference = Math.max(0, ...rest.map((el) => referenceNumber(textOf(el)) ?? 0))
+  const references: ReferenceState = { value: false, column: Math.round(referenceColumnInches(largestReference) * 1440) }
   const groups = groupBySpan(rest.slice(cursor) as HTMLElement[])
   const bodySections: ISectionOptions[] = groups
     .map((group, index) => ({
