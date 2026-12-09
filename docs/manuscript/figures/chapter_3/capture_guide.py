@@ -185,6 +185,41 @@ def main() -> None:
         page.keyboard.press("Escape")
         time.sleep(1)
 
+        # The New document dialog: a starting template, the title, Cancel and Create document
+        page.get_by_role("button", name=re.compile(r"^New content")).first.click()
+        time.sleep(1)
+        page.locator('[role="menuitem"]:visible', has_text="New content").first.click()
+        page.wait_for_selector("text=Choose a starting template", timeout=20000)
+        time.sleep(1)
+        dialog = page.get_by_role("dialog").first
+        annotate(page, [
+            ([dialog.get_by_role("button", name=re.compile("Blank Document")).first,
+              dialog.get_by_role("button", name=re.compile("Capstone|Thesis")).first], "A", "right", 40),
+            (dialog.locator("input").first, "B", "right", 40),
+            (dialog.get_by_role("button", name="Cancel").first, "C", "below", 40),
+            (dialog.get_by_role("button", name="Create document").first, "D", "below", 40),
+        ])
+        shot(page, "presets")
+        page.keyboard.press("Escape")
+        time.sleep(1)
+
+        # Share access in a document: View or Edit
+        page.goto(f"{BASE}/dashboard")
+        time.sleep(3)
+        page.get_by_text("Untitled document", exact=True).first.dblclick()
+        page.wait_for_url("**/document/**", timeout=60000)
+        time.sleep(5)
+        page.get_by_role("button", name=re.compile("^Share")).first.click()
+        page.wait_for_selector("text=Share via link", timeout=20000)
+        time.sleep(1)
+        annotate(page, [
+            (page.locator("select:visible").first, "Choose View or Edit", "left", 260),
+        ])
+        shot(page, "share_access")
+        page.keyboard.press("Escape")
+        page.goto(f"{BASE}/dashboard")
+        time.sleep(3)
+
         # An empty folder: the empty view with its New document / New folder buttons
         page.get_by_role("button", name="My documents", exact=False).first.click()
         time.sleep(2)

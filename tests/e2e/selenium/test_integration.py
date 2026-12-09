@@ -26,6 +26,7 @@ from selenium_helpers import (
     Api,
     body_text,
     click,
+    confirm_account,
     create_from_modal,
     delete_account,
     import_through_dashboard,
@@ -74,11 +75,11 @@ def draggable(driver, title: str):
 # ── Normal flows ─────────────────────────────────────────────────────────────
 
 
-def test_IT_01(driver, actual):
+def test_IT_01(driver, created_accounts, actual):
     """IT-01 | Account Management -> Document Management | Normal
-    Process: a guest registers, lands on the dashboard and creates their first document.
+    Process: a guest registers, confirms the email with the six-digit code, signs in, lands on the dashboard and creates their first document.
     Precondition: the email has no account yet.
-    Expected: the new account opens the dashboard, and the document it creates is saved and listed in its My documents."""
+    Expected: after the code and the sign-in, the new account opens the dashboard, and the document it creates is saved and listed in its My documents."""
     email = unique_email("it-01")
     open_page(driver, "/register")
     visible(driver, By.ID, "reg-first-name").send_keys("Integration")
@@ -86,18 +87,14 @@ def test_IT_01(driver, actual):
     driver.find_element(By.ID, "reg-email").send_keys(email)
     driver.find_element(By.ID, "reg-password").send_keys(PASSWORD)
     driver.find_element(By.ID, "reg-confirm-password").send_keys(PASSWORD)
+    created_accounts.append((email, PASSWORD))
     driver.find_element(By.CSS_SELECTOR, "button[type=submit]").click()
-    try:
-        wait_for(driver, lambda d: "/dashboard" in d.current_url, timeout=60)
-        create_from_modal(driver, "Blank Document", "IT-01 First paper")
-        open_page(driver, "/dashboard")
-        visible(driver, By.XPATH, "//h3[normalize-space()='IT-01 First paper']", timeout=40)
-        actual("The new account reached the dashboard; its new document \"IT-01 First paper\" was listed in My documents.")
-    finally:
-        try:
-            delete_account(Api.sign_in((email, PASSWORD)).token or "", email)
-        except Exception:
-            pass
+    confirm_account(driver, email)
+    sign_in(driver, (email, PASSWORD))
+    create_from_modal(driver, "Blank Document", "IT-01 First paper")
+    open_page(driver, "/dashboard")
+    visible(driver, By.XPATH, "//h3[normalize-space()='IT-01 First paper']", timeout=40)
+    actual("After the code and the sign-in, the new account reached the dashboard; its new document \"IT-01 First paper\" was listed in My documents.")
 
 
 def test_IT_02(driver, student_api, actual):

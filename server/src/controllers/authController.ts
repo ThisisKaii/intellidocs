@@ -45,7 +45,12 @@ export async function register(req: Request, res: Response): Promise<void> {
 
       // Resolve any document shares that were pending on this email.
       await resolvePendingShares(user.id, email)
-      if (needsConfirmation) await sendSignupCode(email, user.id, true)
+      // The account exists either way; if the email fails, the confirm screen's Resend tries again.
+      if (needsConfirmation) {
+        await sendSignupCode(email, user.id, true).catch((err: unknown) => {
+          console.error('[register] confirmation email failed:', err instanceof Error ? err.message : err)
+        })
+      }
     }
 
     res.status(201).json({

@@ -59,6 +59,28 @@ def driver() -> Iterator[webdriver.Chrome]:
 
 
 @pytest.fixture
+def created_accounts(driver: webdriver.Chrome) -> Iterator[list[tuple[str, str]]]:
+    """Accounts a case signs up; deleted after the case (and its screenshot).
+
+    A password-only API sign-in now stops at the emailed-code step, so each account is signed in
+    through the browser that confirmed it (a remembered device, so no code) and deleted with that
+    session.
+    """
+    accounts: list[tuple[str, str]] = []
+    yield accounts
+    from selenium_helpers import delete_account, session_token, sign_in
+
+    for email, password in accounts:
+        try:
+            sign_in(driver, (email, password))
+            status = delete_account(session_token(driver) or "", email)
+            if status >= 400:
+                print(f"[cleanup] {email}: delete returned {status}")
+        except Exception as error:
+            print(f"[cleanup] {email} not deleted: {error}")
+
+
+@pytest.fixture
 def second_driver() -> Iterator[webdriver.Chrome]:
     """A second, separate browser (another person) for the collaboration cases."""
     browser = make_driver()

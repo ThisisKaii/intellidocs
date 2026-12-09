@@ -35,7 +35,7 @@ MODULES: dict[str, list[tuple[str, list[str]]]] = {
         ("AI Assistant", ["Ask about the document", "Formatting plan cards", "Find sources and cite",
                           "Refine academic style", "Structure notes"]),
         ("Grammar and Spelling", ["Grammar check", "Spelling check", "Apply a correction", "Personal dictionary"]),
-        ("Collaboration", ["Share with people", "Share link or code", "Set view, comment or edit", "Real-time co-editing"]),
+        ("Collaboration", ["Share with people", "Share link or code", "Set view or edit access", "Real-time co-editing"]),
         ("Version History", ["Versions and editors", "Compare and restore", "Snapshot viewer", "Named snapshots"]),
         ("Originality Check", ["Against own documents", "Against web sources", "AI judge review"]),
         ("Subscription and Usage", ["Free, Basic and Pro plans", "Buy or renew (30 days)", "Weekly usage limits",

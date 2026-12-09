@@ -47,4 +47,26 @@ describe('buildIeeeDocxBlob', () => {
     const out = process.env.IEEE_SAMPLE_OUT
     if (out) writeFileSync(out, Buffer.from(await blob.arrayBuffer()))
   })
+
+  it('opens the first column with the Abstract and Index Terms and sets the authors side by side', async () => {
+    const html =
+      '<h1 data-doc-role="title">Paper</h1>' +
+      '<p>1st Ana Cruz</p><p>UCLM</p><p>ana@uclm.edu</p>' +
+      '<p>2nd Ben Go</p><p>UCLM</p><p>ben@uclm.edu</p>' +
+      '<p><strong><em>Abstract</em></strong>—Short abstract.</p>' +
+      '<p><strong><em>Index Terms</em></strong>—a, b, c.</p>' +
+      '<h1>I. Introduction</h1><p>Body.</p>'
+    const xml = await documentXml(await buildIeeeDocxBlob(html, 'Authors'))
+    const sections = xml.split('<w:sectPr')
+    // The full-width first section holds the title and an author table, not the abstract.
+    expect(sections[0]).toContain('Ana Cruz')
+    expect(sections[0]).toContain('<w:tbl>')
+    expect(sections[0]).not.toContain('Short abstract.')
+    // The two-column section opens with the abstract, then the body.
+    expect(sections[1]).toContain('Short abstract.')
+    expect(sections[1].indexOf('Short abstract.')).toBeLessThan(sections[1].indexOf('I. Introduction'))
+    // A closing continuous section balances the last page.
+    expect(sections).toHaveLength(4)
+  })
 })
+

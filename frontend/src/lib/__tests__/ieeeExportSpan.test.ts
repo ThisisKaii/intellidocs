@@ -24,7 +24,8 @@ describe('IEEE export of full-width blocks', () => {
         '<table data-span="full"><tr><td><p>cell</p></td></tr></table>' +
         '<p>After the table.</p>',
     )
-    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(4)
+    // Front, columns, full-width run, columns, and the closing break that balances the last page.
+    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(5)
     const texts = sectionTexts(xml)
     expect(texts[1]).toContain('Before the table.')
     expect(texts[1]).not.toContain('TABLE I.')
@@ -33,17 +34,17 @@ describe('IEEE export of full-width blocks', () => {
     expect(texts[3]).toContain('After the table.')
     // Two-column sections: the body before and after; the full-width run has no columns.
     expect((xml.match(/<w:cols [^>]*w:num="2"/g) ?? []).length).toBe(2)
-    expect((xml.match(/w:type w:val="continuous"/g) ?? []).length).toBe(3)
+    expect((xml.match(/w:type w:val="continuous"/g) ?? []).length).toBe(4)
   })
 
   it('keeps one two-column body section when nothing is marked', async () => {
     const xml = await documentXml(`${FRONT}<h1>I. Intro</h1><p>Text.</p><table><tr><td><p>cell</p></td></tr></table>`)
-    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(2)
+    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(3)
   })
 
   it('runs a marked display equation across both columns', async () => {
     const xml = await documentXml(`${FRONT}<h1>I. Intro</h1><p>Before.</p><div data-type="block-math" data-latex="a^{2}" data-span="full"></div><p>After.</p>`)
-    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(4)
+    expect((xml.match(/<w:sectPr/g) ?? []).length).toBe(5)
     expect(sectionTexts(xml)[2]).toContain('a')
   })
 })

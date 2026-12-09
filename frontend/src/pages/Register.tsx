@@ -218,7 +218,7 @@ function Register(): JSX.Element {
             Create your account
           </h1>
           <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: 0 }}>
-            Free for students and professors
+            Free for students
           </p>
         </motion.div>
 

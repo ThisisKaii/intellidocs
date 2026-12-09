@@ -227,6 +227,40 @@ def restore_suggestion_switches(api: Api) -> None:
     api.call("PUT", "/profile/editor-preferences", preferences)
 
 
+SERVER_LOG = Path(os.environ.get("SERVER_LOG", str(REPO / "tests" / "e2e" / "artifacts" / "server.log")))
+
+
+def emailed_code(email: str, kind: str = "signup", timeout: float = 30) -> str:
+    """The latest six-digit code the server sent to `email`.
+
+    For the test run the server is started with LOGIN_CODE_DEV_ECHO=true and its output saved to
+    SERVER_LOG, so each code it emails is also printed there as "[signup-code] <email>: <code>"
+    ("[login-code] ..." for sign-in codes).
+    """
+    import re
+
+    pattern = re.compile(rf"\[{kind}-code\] {re.escape(email)}: (\d{{6}})")
+    end = time.time() + timeout
+    while time.time() < end:
+        if SERVER_LOG.exists():
+            found = pattern.findall(SERVER_LOG.read_text(encoding="utf-8", errors="replace"))
+            if found:
+                return found[-1]
+        time.sleep(0.5)
+    raise AssertionError(f"no {kind} code for {email} in {SERVER_LOG}")
+
+
+def confirm_account(driver: WebDriver, email: str, screenshot: Path | None = None) -> None:
+    """On the "Confirm your email" screen, enter the code sent to `email` and wait for the Login page."""
+    visible(driver, By.XPATH, "//h1[normalize-space()='Confirm your email']", timeout=60)
+    if screenshot is not None:
+        screenshot.parent.mkdir(parents=True, exist_ok=True)
+        driver.save_screenshot(str(screenshot))
+    visible(driver, By.ID, "confirm-code").send_keys(emailed_code(email, "signup"))
+    driver.find_element(By.XPATH, "//button[contains(normalize-space(), 'Confirm account')]").click()
+    visible(driver, By.CSS_SELECTOR, "[data-testid='login-notice']", timeout=30)
+
+
 def unique_email(prefix: str) -> str:
     """A fresh address on the test domain for accounts a test creates and deletes again."""
     return f"{prefix}-{int(time.time())}-{uuid.uuid4().hex[:6]}@intellidocs.test"
@@ -350,9 +384,16 @@ def page_and_text(driver: WebDriver) -> dict[str, Any]:
 def open_new_document_modal(driver: WebDriver) -> WebElement:
     """On the dashboard, open the "New document" template picker and return its title field."""
     open_page(driver, "/dashboard")
-    # The sidebar's "New document" button opens a menu whose first item opens the picker.
-    visible(driver, By.XPATH, "//button[contains(normalize-space(), 'New document')]").click()
-    click(driver, visible(driver, By.XPATH, "//*[@role='menuitem'][contains(normalize-space(), 'New document')]"))
+    # The sidebar's "New content" button opens a menu whose "New document" item opens the picker.
+    visible(driver, By.XPATH, "//button[contains(normalize-space(), 'New content') or contains(normalize-space(), 'New document')]").click()
+    wait_for(
+        driver,
+        lambda d: d.find_elements(By.ID, "document-create-title")
+        or d.find_elements(By.XPATH, "//*[@role='menuitem'][contains(normalize-space(), 'New content') or contains(normalize-space(), 'New document')]"),
+        message="neither the New content menu nor the New document picker opened",
+    )
+    if not driver.find_elements(By.ID, "document-create-title"):
+        click(driver, visible(driver, By.XPATH, "//*[@role='menuitem'][contains(normalize-space(), 'New content') or contains(normalize-space(), 'New document')]"))
     visible(driver, By.ID, "document-create-title")
     return visible(driver, By.ID, "document-create-name")
 

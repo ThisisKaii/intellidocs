@@ -16,7 +16,9 @@ from selenium_helpers import (
     STUDENT_2,
     Api,
     body_text,
+    FIGURES,
     click,
+    confirm_account,
     delete_account,
     field_validity,
     open_page,
@@ -42,23 +44,18 @@ def fill_registration(driver, first: str, last: str, email: str, password: str, 
 # ── Registration ─────────────────────────────────────────────────────────────
 
 
-def test_UT_ACC_01(driver, actual):
+def test_UT_ACC_01(driver, created_accounts, actual):
     """UT-ACC-01 | Registration | Normal
-    A guest fills in the sign-up form with a first and last name, a new email and matching passwords.
-    Expected: "Account created" appears and the dashboard opens for the new account."""
+    A guest fills in the sign-up form with a first and last name, a new email and matching passwords, then enters the six-digit code sent to that email.
+    Expected: "Confirm your email" asks for the code, and once it is entered the Login page shows "Account confirmed. Sign in to continue."."""
     email = unique_email("ut-acc-01")
     fill_registration(driver, "Unit", "Tester", email, PASSWORD, PASSWORD)
+    created_accounts.append((email, PASSWORD))
     driver.find_element(By.CSS_SELECTOR, "button[type=submit]").click()
-    try:
-        assert text_appears(driver, "Account created"), "no 'Account created' message"
-        wait_for(driver, lambda d: "/dashboard" in d.current_url, message="the dashboard did not open")
-        visible(driver, By.XPATH, "//*[contains(normalize-space(), 'My documents')]")
-        actual("\"Account created\" appeared and the dashboard (My documents) opened for the new account.")
-    finally:
-        try:
-            delete_account(Api.sign_in((email, PASSWORD)).token or "", email)
-        except Exception:
-            pass
+    confirm_account(driver, email, screenshot=FIGURES.parent / "chapter_3" / "screens" / "v3" / "confirm_email.png")
+    assert text_appears(driver, "Account confirmed. Sign in to continue."), "no 'Account confirmed' notice"
+    assert "/login" in driver.current_url, "the Login page did not open"
+    actual("\"Confirm your email\" asked for the code; after it was entered, the Login page showed \"Account confirmed. Sign in to continue.\"")
 
 
 def test_UT_ACC_02(driver, actual):

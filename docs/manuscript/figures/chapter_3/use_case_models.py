@@ -94,7 +94,7 @@ MODELS: list[Model] = [
         Base("Change Page Setup or Add Captions"),
     ])]),
     Model(8, "Share Document", [("User", [
-        Base("Share with People", [(INCLUDE, "Set View, Comment or Edit Access")]),
+        Base("Share with People", [(INCLUDE, "Set View or Edit Access")]),
         Base("Create Share Link or Code", [(INCLUDE, "Set Link Access"), (EXTEND, "Set Expiry Date")]),
         Base("Join with Share Code"),
         Base("Edit Together in Real Time"),
@@ -227,8 +227,14 @@ def render(model: Model) -> str:
                 + text((BOX_LEFT + box_right) / 2, 48, model.title, 18))
     defs = ('<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto">'
             '<path d="M1,1 L11,6 L1,11" fill="none" stroke="#000" stroke-width="1.6"/></marker></defs>')
+    # Every model is drawn on a canvas as wide as one with related use cases, the narrower ones
+    # centred on it: placed at the same width in the manuscript, their text is then the same size.
+    full = REL_X + RX + 36 + 24
+    shift = (full - width) / 2 if full > width else 0
+    width = max(width, full)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height:.0f}" viewBox="0 0 {width} {height:.0f}">'
-            f'<rect width="100%" height="100%" fill="#fff"/>{defs}{"".join(lines)}{boundary}{"".join(parts)}</svg>')
+            f'<rect width="100%" height="100%" fill="#fff"/>{defs}<g transform="translate({shift:.1f},0)">'
+            f'{"".join(lines)}{boundary}{"".join(parts)}</g></svg>')
 
 
 def slug(model: Model) -> str:

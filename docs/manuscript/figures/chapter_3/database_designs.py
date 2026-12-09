@@ -237,6 +237,8 @@ REDIS = [
     ("Sign-in, plans and Drive", [
         ("login:code:{session}", "String (JSON)", "hashed sign-in code of a new device, tries", "10 minutes"),
         ("signup:code:{email}", "String (JSON)", "hashed confirmation code of a new account", "10 minutes"),
+        ("signup:user:{email}", "String", "the account a pending sign-up belongs to", "7 days"),
+        ("confirm-account:{email}", "Counter", "confirmation code attempts (10 allowed)", "10 minutes"),
         ("login:verified:{session}", "String", "a sign-in that passed its code", "30 days"),
         ("usage:{kind}:{user}:{week}", "Counter", "use of a weekly plan limit", "8 days"),
         ("drive:saved:{user}:{document}", "String", "the Drive file a document was saved to", "none"),

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, Link2, Copy, Trash2, Check } from 'lucide-react'
 import { api, type DocumentShare, type DocumentShareLink, type SharePermission } from '@/services/api'
+// Comments belong to the professor workflow, so "Comment" access is offered only when it is on.
+import { professorFeaturesEnabled } from '@/lib/features'
 
 const PERMISSION_LABELS: Record<SharePermission, string> = {
   view: 'View',
@@ -416,7 +418,7 @@ export default function ShareModal({ documentId, onClose }: ShareModalProps): JS
               }}
             >
               <option value="view">{PERMISSION_LABELS.view}</option>
-              <option value="comment">{PERMISSION_LABELS.comment}</option>
+              {(professorFeaturesEnabled || linkPermission === 'comment') && <option value="comment">{PERMISSION_LABELS.comment}</option>}
               <option value="edit">{PERMISSION_LABELS.edit}</option>
             </select>
             <select
@@ -504,7 +506,7 @@ export default function ShareModal({ documentId, onClose }: ShareModalProps): JS
             }}
           >
             <option value="view">View</option>
-            <option value="comment">Comment</option>
+            {professorFeaturesEnabled && <option value="comment">Comment</option>}
             <option value="edit">Edit</option>
           </select>
           <button
@@ -578,7 +580,7 @@ export default function ShareModal({ documentId, onClose }: ShareModalProps): JS
                     }}
                   >
                     <option value="view">{PERMISSION_LABELS.view}</option>
-                    <option value="comment">{PERMISSION_LABELS.comment}</option>
+                    {(professorFeaturesEnabled || s.permission === 'comment') && <option value="comment">{PERMISSION_LABELS.comment}</option>}
                     <option value="edit">{PERMISSION_LABELS.edit}</option>
                   </select>
                   <button

@@ -2,9 +2,11 @@
  * IEEE paper export to a real Word (.docx) file.
  *
  * Layout follows the IEEE conference template: US Letter, margins top 0.75in /
- * bottom 1in / left and right 0.625in, Times New Roman 10pt. The title, author
- * block, Abstract and Index Terms sit in a full-width first section; everything
- * after them flows in a continuous two-column section (0.25in gap, justified).
+ * bottom 1in / left and right 0.625in, Times New Roman 10pt. The title and the
+ * authors (side by side, three to a row) sit in a full-width first section; the
+ * Abstract and Index Terms open a continuous two-column section (0.25in gap,
+ * justified) that holds everything after them. A closing continuous section break
+ * balances the columns of the last page, as the IEEE template does.
  * Heading numbers are the literal text already in the document.
  */
 import type {
@@ -17,6 +19,7 @@ import type {
 
 import { latexToMath } from './latexToMath'
 import { groupBySpan } from '@/components/editor/ieeeSpan'
+import { groupAuthorLines } from '@/components/editor/ieeeFrontMatter'
 
 type Docx = typeof import('docx')
 type Block = DocxParagraph | DocxTable
@@ -225,9 +228,48 @@ function bodyBlocks(D: Docx, el: HTMLElement, inReferences: { value: boolean }):
   return []
 }
 
-/** Builds the full-width front matter: title, author lines, Abstract, Index Terms. */
-function frontBlocks(D: Docx, titleEl: HTMLElement | null, authorEls: HTMLElement[], labelEls: HTMLElement[], fallbackTitle: string): Block[] {
+/**
+ * The authors side by side, as the IEEE template sets them: a borderless table, three authors to a
+ * row and a shorter last row centred, each cell one author's lines (name, affiliation, contact).
+ */
+function authorTables(D: Docx, authorEls: HTMLElement[]): Block[] {
+  const groups = groupAuthorLines(authorEls.map(textOf))
+  if (groups.length < 2) {
+    return authorEls.map((el) =>
+      paragraphFrom(D, el, { size: 20 }, { alignment: D.AlignmentType.CENTER, spacing: { after: 40 } })
+    )
+  }
+  const textWidth = PAGE.width - MARGINS.left - MARGINS.right
+  const cellWidth = Math.floor(textWidth / 3)
   const out: Block[] = []
+  for (let row = 0; row < groups.length; row += 3) {
+    const members = groups.slice(row, row + 3)
+    const cells = members.map(
+      (group) =>
+        new D.TableCell({
+          width: { size: cellWidth, type: D.WidthType.DXA },
+          borders: D.TableBorders.NONE,
+          children: group.map((index) =>
+            paragraphFrom(D, authorEls[index], { size: 20 }, { alignment: D.AlignmentType.CENTER })
+          ),
+        })
+    )
+    out.push(
+      new D.Table({
+        rows: [new D.TableRow({ children: cells })],
+        width: { size: cellWidth * members.length, type: D.WidthType.DXA },
+        columnWidths: members.map(() => cellWidth),
+        alignment: D.AlignmentType.CENTER,
+        borders: D.TableBorders.NONE,
+      })
+    )
+    out.push(new D.Paragraph({ spacing: { after: 0 }, children: [] }))
+  }
+  return out
+}
+
+/** Builds the full-width front matter: the title, then the authors. */
+function frontBlocks(D: Docx, titleEl: HTMLElement | null, authorEls: HTMLElement[], fallbackTitle: string): Block[] {
   const title = titleEl
     ? paragraphFrom(D, titleEl, { size: 48 }, { alignment: D.AlignmentType.CENTER, spacing: { after: 240 } })
     : new D.Paragraph({
@@ -235,20 +277,18 @@ function frontBlocks(D: Docx, titleEl: HTMLElement | null, authorEls: HTMLElemen
         spacing: { after: 240 },
         children: [new D.TextRun({ text: fallbackTitle, font: FONT, size: 48 })],
       })
-  out.push(title)
-  authorEls.forEach((el) =>
-    out.push(paragraphFrom(D, el, { size: 20 }, { alignment: D.AlignmentType.CENTER, spacing: { after: 40 } }))
+  return [title, ...authorTables(D, authorEls)]
+}
+
+/** The Abstract and Index Terms that open the first column: 9pt bold, justified. */
+function abstractBlocks(D: Docx, labelEls: HTMLElement[]): Block[] {
+  return labelEls.map((el) =>
+    paragraphFrom(D, el, { bold: true, size: 18 }, {
+      alignment: D.AlignmentType.JUSTIFIED,
+      spacing: { after: 120 },
+      indent: { firstLine: 202 },
+    })
   )
-  labelEls.forEach((el) =>
-    out.push(
-      paragraphFrom(D, el, { bold: true, size: 18 }, {
-        alignment: D.AlignmentType.JUSTIFIED,
-        spacing: { before: 120, after: 60 },
-        indent: { firstLine: 202 },
-      })
-    )
-  )
-  return out
 }
 
 /** How a section lays out its page: the full-width front matter, the two-column body, or a full-width run inside it. */
@@ -276,8 +316,8 @@ export async function buildIeeeDocxBlob(html: string, title: string): Promise<Bl
   const titleEl = titleIndex >= 0 ? elements[titleIndex] : null
   const rest = elements.filter((_, i) => i !== titleIndex)
 
-  // Front matter = leading non-heading paragraphs (author lines, then the
-  // Abstract / Index Terms run-ins), up to the first heading.
+  // Leading non-heading paragraphs: the author lines (full width), then the
+  // Abstract / Index Terms run-ins (first column), up to the first heading.
   const authorEls: HTMLElement[] = []
   const labelEls: HTMLElement[] = []
   let cursor = 0
@@ -292,13 +332,26 @@ export async function buildIeeeDocxBlob(html: string, title: string): Promise<Bl
   // The body runs in two columns; a table, figure or equation marked full width (with its caption) is a
   // single-column run of its own between two-column runs, as in an IEEE paper.
   const references = { value: false }
-  const bodySections: ISectionOptions[] = groupBySpan(rest.slice(cursor) as HTMLElement[])
-    .map((group) => ({
+  const groups = groupBySpan(rest.slice(cursor) as HTMLElement[])
+  const bodySections: ISectionOptions[] = groups
+    .map((group, index) => ({
       properties: pageProperties(D, group.full ? 'full' : 'columns'),
-      children: (group.elements as HTMLElement[]).flatMap((el) => bodyBlocks(D, el, references)),
+      children: [
+        // The Abstract and Index Terms open the first column.
+        ...(index === 0 && !group.full ? abstractBlocks(D, labelEls) : []),
+        ...(group.elements as HTMLElement[]).flatMap((el) => bodyBlocks(D, el, references)),
+      ],
     }))
     .filter((section) => section.children.length > 0)
-  if (bodySections.length === 0) bodySections.push({ properties: pageProperties(D, 'columns'), children: [new D.Paragraph({})] })
+  // A paper that opens with a full-width block (or has no body) still gets its first column.
+  if (bodySections.length === 0 || (groups[0]?.full && labelEls.length > 0)) {
+    const opening = abstractBlocks(D, labelEls)
+    bodySections.unshift({ properties: pageProperties(D, 'columns'), children: opening.length > 0 ? opening : [new D.Paragraph({})] })
+  }
+  // A continuous section break after the last two-column run balances the last page's columns.
+  if (!groups[groups.length - 1]?.full) {
+    bodySections.push({ properties: pageProperties(D, 'full'), children: [new D.Paragraph({ spacing: { after: 0 }, children: [] })] })
+  }
 
   const doc = new D.Document({
     title: title.trim() || 'Untitled Document',
@@ -306,7 +359,7 @@ export async function buildIeeeDocxBlob(html: string, title: string): Promise<Bl
       default: { document: { run: { font: FONT, size: 20 } } },
     },
     sections: [
-      { properties: pageProperties(D, 'front'), children: frontBlocks(D, titleEl, authorEls, labelEls, title.trim() || 'Untitled Document') },
+      { properties: pageProperties(D, 'front'), children: frontBlocks(D, titleEl, authorEls, title.trim() || 'Untitled Document') },
       ...bodySections,
     ],
   })

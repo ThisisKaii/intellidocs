@@ -94,32 +94,34 @@ export function normalizeHeadingName(name: string): string {
 
 /**
  * Other names authors use for an IEEE section. A source heading with one of
- * these names fills the matching IEEE slot, so "Methodology" lands in
- * "Proposed Method" instead of being filed under Unmapped Content.
+ * these names fills the matching IEEE slot, so "Research Methodology" lands in
+ * "Methodology" instead of being filed under Unmapped Content.
  */
 const SECTION_ALIASES: Readonly<Record<string, string>> = {
-  method: 'proposed method',
-  methods: 'proposed method',
-  methodology: 'proposed method',
-  'research methodology': 'proposed method',
-  'proposed methodology': 'proposed method',
+  method: 'methodology',
+  methods: 'methodology',
+  'proposed method': 'methodology',
+  'experimental setup': 'methodology',
+  'research methodology': 'methodology',
+  'proposed methodology': 'methodology',
   results: 'results and discussion',
   discussion: 'results and discussion',
   'results and analysis': 'results and discussion',
   conclusions: 'conclusion',
+  recommendation: 'recommendations',
   'conclusion and future work': 'conclusion',
   keywords: 'index terms',
   'key words': 'index terms',
-  'related works': 'related work',
-  'literature review': 'related work',
-  'review of related literature': 'related work',
-  'review of related literature and studies': 'related work',
-  'related literature and studies': 'related work',
-  'related literature': 'related work',
+  'related works': 'related literature',
+  'literature review': 'related literature',
+  'review of related literature': 'related literature',
+  'review of related literature and studies': 'related literature',
+  'related literature and studies': 'related literature',
+  'related work': 'related literature',
   'the problem and its background': 'introduction',
   'the problem and its setting': 'introduction',
-  'research design and methodology': 'proposed method',
-  'methodology of the study': 'proposed method',
+  'research design and methodology': 'methodology',
+  'methodology of the study': 'methodology',
   'results and discussions': 'results and discussion',
   'presentation, analysis, and interpretation of data': 'results and discussion',
   'presentation, analysis and interpretation of data': 'results and discussion',
@@ -129,7 +131,7 @@ const SECTION_ALIASES: Readonly<Record<string, string>> = {
   'summary, conclusions and recommendations': 'conclusion',
   'summary of findings, conclusions, and recommendations': 'conclusion',
   'summary of findings, conclusions and recommendations': 'conclusion',
-  experiments: 'experimental setup',
+  experiments: 'methodology',
   reference: 'references',
   bibliography: 'references',
 }

@@ -4,7 +4,7 @@ import { Previewer } from 'pagedjs'
 import { Printer, X } from 'lucide-react'
 import katex from 'katex'
 import { groupBySpan } from './ieeeSpan'
-import { frontMatterEndIndex } from './ieeeFrontMatter'
+import { abstractEndIndex, frontMatterEndIndex, groupAuthorLines } from './ieeeFrontMatter'
 
 interface IeeePrintPreviewProps {
   /** The document's HTML as stored by the editor. */
@@ -40,8 +40,18 @@ html, body { margin: 0; }
 .ieee-doc .ieee-front { column-span: all; text-align: center; }
 .ieee-doc .ieee-front p { margin: 0 0 6pt; }
 .ieee-doc .ieee-front h1 { font-size: 24pt; font-weight: 400; font-variant: normal; text-transform: none; margin: 0 0 12pt; }
-.ieee-doc .ieee-front p[style*="font-size"] { text-align: justify; font-weight: 700; }
+/* Authors sit side by side, three to a row, as in the IEEE template; a short last row is centred. */
+.ieee-doc .ieee-authors { display: flex; flex-wrap: wrap; justify-content: center; row-gap: 10pt; margin: 0 0 14pt; }
+.ieee-doc .ieee-author { flex: 0 0 33.333%; box-sizing: border-box; padding: 0 4pt; }
+.ieee-doc .ieee-author p { margin: 0; }
+.ieee-doc .ieee-front + .ieee-body { margin-top: 6pt; }
 .ieee-doc .ieee-body { columns: 2; column-gap: 0.25in; column-fill: auto; }
+/* Abstract and Index Terms open the first column: 9pt bold, justified. */
+.ieee-doc .ieee-body p.ieee-abstract { font-size: 9pt; font-weight: 700; text-indent: 0.2in; margin: 0 0 6pt; }
+/* A heading never ends a column: it stays with the text it introduces. */
+.ieee-doc .ieee-body h1, .ieee-doc .ieee-body h2, .ieee-doc .ieee-body h3 { break-after: avoid; }
+/* A heading at the top of a column keeps no space above it, so both columns start level. */
+.ieee-doc .ieee-body > :first-child { margin-top: 0; }
 /* Level 1 is set in small caps, as the Word export writes it. */
 .ieee-doc .ieee-body h1 { font-size: 10pt; font-weight: 400; font-variant: small-caps; text-transform: none; text-align: center; margin: 12pt 0 4pt; }
 .ieee-doc .ieee-body h2 { font-size: 10pt; font-weight: 400; font-style: italic; text-align: left; margin: 8pt 0 3pt; }
@@ -82,22 +92,43 @@ function renderEquations(container: HTMLElement): void {
 }
 
 /**
- * Splits document HTML into the full-width front matter (title, authors,
- * abstract, index terms) and the two-column body, wrapped in the IEEE layout.
+ * The full-width front matter: the title, then the authors side by side, one
+ * cell per author (each author's lines end at their e-mail or ORCID line).
+ */
+function frontHtml(front: Element[]): string {
+  const titleCount = front.length > 0 && /^H[1-6]$/.test(front[0].tagName) ? 1 : 0
+  const title = front.slice(0, titleCount).map((el) => el.outerHTML).join('')
+  const lines = front.slice(titleCount)
+  const groups = groupAuthorLines(lines.map((el) => el.textContent ?? ''))
+  if (groups.length < 2) return title + lines.map((el) => el.outerHTML).join('')
+  const cells = groups
+    .map((group) => `<div class="ieee-author">${group.map((i) => lines[i].outerHTML).join('')}</div>`)
+    .join('')
+  return `${title}<div class="ieee-authors">${cells}</div>`
+}
+
+/**
+ * Splits document HTML into the full-width front matter (title and authors) and
+ * the two-column body, which opens with the Abstract and Index Terms, wrapped in
+ * the IEEE layout.
  */
 export function buildIeeeLayoutHtml(html: string): string {
   const container = document.createElement('div')
   container.innerHTML = html
   renderEquations(container)
   const blocks = Array.from(container.children)
-  const frontEnd = frontMatterEndIndex(
-    blocks.map((el) => ({
-      isHeading: /^H[1-6]$/.test(el.tagName),
-      isTitle: el.getAttribute('data-doc-role') === 'title',
-      text: el.textContent ?? '',
-    }))
-  )
-  const front = blocks.slice(0, frontEnd).map((el) => el.outerHTML).join('')
+  const summary = blocks.map((el) => ({
+    isHeading: /^H[1-6]$/.test(el.tagName),
+    isTitle: el.getAttribute('data-doc-role') === 'title',
+    text: el.textContent ?? '',
+  }))
+  const frontEnd = frontMatterEndIndex(summary)
+  // The Abstract and Index Terms open the first column in their own style.
+  const abstractEnd = abstractEndIndex(summary, frontEnd)
+  blocks.slice(frontEnd, abstractEnd).forEach((el) => {
+    if (el.tagName === 'P') el.classList.add('ieee-abstract')
+  })
+  const front = frontHtml(blocks.slice(0, frontEnd))
   // Blocks marked full width (with their captions) run across both columns; the rest flow in two.
   const body = groupBySpan(blocks.slice(frontEnd))
     .map((group) => {
@@ -128,6 +159,10 @@ export function IeeePrintPreview({ html, onClose }: IeeePrintPreviewProps): JSX.
     previewer
       .preview(buildIeeeLayoutHtml(html), [{ 'ieee-page.css': IEEE_PAGE_CSS }], target)
       .then((flow) => {
+        // The columns of the last page are balanced, as the IEEE template asks.
+        const fragments = target.querySelectorAll<HTMLElement>('.ieee-body')
+        const last = fragments[fragments.length - 1]
+        if (last) last.style.columnFill = 'balance'
         if (!cancelled) setStatus(`${flow.total} page${flow.total === 1 ? '' : 's'}`)
       })
       .catch(() => {
