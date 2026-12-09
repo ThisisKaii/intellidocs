@@ -6,9 +6,17 @@ export function loginCodeDevEcho(env: NodeJS.ProcessEnv = process.env): boolean 
   return env.LOGIN_CODE_DEV_ECHO === 'true' && env.NODE_ENV !== 'production'
 }
 
+/**
+ * TEMPORARY: email codes are paused in production. Render's free plan blocks outgoing SMTP, so sending the
+ * code never finishes and sign-in hangs. While paused, production skips the sign-in code and the sign-up
+ * confirmation. Set back to false once email sending works there (Brevo).
+ */
+export const EMAIL_CODES_PAUSED_IN_PRODUCTION = true
+
 /** True when the email-code step can run: mail is set up, or codes are echoed in development. */
-export function loginCodeAvailable(): boolean {
-  return isMailConfigured() || loginCodeDevEcho()
+export function loginCodeAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (EMAIL_CODES_PAUSED_IN_PRODUCTION && env.NODE_ENV === 'production') return false
+  return isMailConfigured(env) || loginCodeDevEcho(env)
 }
 
 /** Hide most of an address: juan.delacruz@gmail.com → ju***@gmail.com. */
