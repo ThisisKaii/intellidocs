@@ -1209,6 +1209,8 @@ export default function Document(): JSX.Element {
     let lastApplied: string | null = null
     channel.on('broadcast', { event: 'doc_sync' }, ({ payload }: { payload: unknown }) => {
       if (readOnly || !isDocSyncNotice(payload)) return
+      // A collaborator saved: an open History panel refreshes too, without a page reload.
+      announceDocumentSaved(docId)
       // Someone split, merged, added, moved or removed tabs: load the document again.
       if (payload.tabs_changed) {
         void reloadDocument(true)

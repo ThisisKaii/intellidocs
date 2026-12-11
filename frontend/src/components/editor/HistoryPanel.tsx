@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, Clock, Eye, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
+import { Bookmark, ChevronRight, Clock, Eye, RotateCcw, History, Diff, Palette, Users } from 'lucide-react'
 import { VersionSnapshotViewer } from './VersionSnapshotViewer'
 import { useAuth } from '@/hooks/useAuth'
 import { PLANS } from '@/lib/planFeatures'
 import { api, type DocumentVersion } from '@/services/api'
 import { diffBlocks, type BlockDiff } from '@/lib/blockDiff'
 import { ChangeList } from './ChangeList'
+import { groupVersionSessions, sessionLabel, versionBeforeSession, type VersionSession } from '@/lib/versionSessions'
 import { authorColor } from '@/lib/authorColors'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
 import { DOCUMENT_SAVED_EVENT, type DocumentSavedDetail } from '@/lib/documentSavedEvent'
@@ -86,6 +87,13 @@ interface Comparison {
 /** What a comparison shows: the changes made in a version, or the version against the document now. */
 type DiffMode = 'version' | 'now'
 
+/** The same versions with the same authors: a background reload that changes nothing keeps the list. */
+function sameVersions(a: DocumentVersion[], b: DocumentVersion[]): boolean {
+  const key = (list: DocumentVersion[]): string =>
+    list.map((v) => `${v.version_id}:${v.edited_by ?? ''}:${(v.contributor_names ?? []).map((p) => p.id).join(',')}`).join('|')
+  return a.length === b.length && key(a) === key(b)
+}
+
 /** Everyone who edited the document, with their latest edit, newest first. */
 export function contributorSummary(versions: DocumentVersion[]): Array<{ id: string; name: string; lastEdit: string }> {
   const people = new Map<string, { id: string; name: string; lastEdit: string }>()
@@ -127,21 +135,26 @@ export default function HistoryPanel({
   const [diffingId, setDiffingId] = useState<string | null>(null)
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [diffMode, setDiffMode] = useState<DiffMode>('version')
+  const [openSessions, setOpenSessions] = useState<Set<string>>(() => new Set())
   // A reload after a save refreshes the list in place, without the "Loading history…" flash.
   const quietReloadRef = useRef(false)
 
   useEffect(() => {
     if (!documentId) return
     let cancelled = false
-    if (!quietReloadRef.current) setLoading(true)
+    const quiet = quietReloadRef.current
+    if (!quiet) setLoading(true)
     quietReloadRef.current = false
     void api.documents
       .versions(documentId, tabId, shareToken)
       .then((list) => {
-        if (!cancelled) setVersions(list)
+        if (cancelled) return
+        setError(null)
+        setVersions((old) => (sameVersions(old, list) ? old : list))
       })
       .catch(() => {
-        if (!cancelled) setError('Could not load version history.')
+        // A failed background check keeps the list shown; only a first load reports it.
+        if (!cancelled && !quiet) setError('Could not load version history.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -156,18 +169,35 @@ export default function HistoryPanel({
   useEffect(() => {
     if (!documentId) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    let later: ReturnType<typeof setTimeout> | undefined
+    const quietReload = (): void => {
+      quietReloadRef.current = true
+      setReloadKey((key) => key + 1)
+    }
     const onSaved = (event: Event): void => {
       if ((event as CustomEvent<DocumentSavedDetail>).detail?.documentId !== documentId) return
       clearTimeout(timer)
-      timer = setTimeout(() => {
-        quietReloadRef.current = true
-        setReloadKey((key) => key + 1)
-      }, 1500)
+      clearTimeout(later)
+      timer = setTimeout(quietReload, 1500)
+      // A save made right after another becomes a version a few seconds later (the server's throttle).
+      later = setTimeout(quietReload, 5000)
+    }
+    // Anything missed (a collaborator on another connection, a version cut late): check now and then
+    // while the page is in view, and as soon as it comes back into view.
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') quietReload()
+    }, 20000)
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') quietReload()
     }
     window.addEventListener(DOCUMENT_SAVED_EVENT, onSaved)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       clearTimeout(timer)
+      clearTimeout(later)
+      clearInterval(poll)
       window.removeEventListener(DOCUMENT_SAVED_EVENT, onSaved)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [documentId])
 
@@ -246,6 +276,32 @@ export default function HistoryPanel({
     }
   }
 
+  /** Everything changed in a session: its last version against the version before the session. */
+  async function toggleSessionDiff(session: VersionSession): Promise<void> {
+    const key = `session:${session.key}`
+    if (diffingId === key) {
+      setDiffingId(null)
+      setComparison(null)
+      return
+    }
+    setDiffingId(key)
+    setComparison(null)
+    try {
+      const before = versionBeforeSession(versions, session)
+      const body = (await withBody(session.versions[0])).content
+      if (!before) {
+        setComparison({ diff: null, note: 'This is the first session in your history, so there is nothing earlier to compare it with. Open a version and use "Compared with now" instead.' })
+        return
+      }
+      const diff = diffBlocks((await withBody(before)).content, body)
+      const people = contributorSummary(session.versions)
+      setComparison({ diff, color: people.length === 1 ? authorColor(people[0].id) : undefined, pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)) })
+    } catch {
+      setError('Could not load the versions to compare.')
+      setDiffingId(null)
+    }
+  }
+
   async function toggleDiff(v: DocumentVersion, index: number): Promise<void> {
     if (diffingId === v.version_id) {
       setDiffingId(null)
@@ -255,83 +311,8 @@ export default function HistoryPanel({
     await showDiff(v, index, 'version')
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', padding: '0.5rem 0.75rem 1rem' }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          padding: '0.5rem 0.625rem',
-          borderRadius: '0.5rem',
-          backgroundColor: 'var(--secondary)',
-          fontSize: '0.75rem',
-          color: 'var(--muted-foreground)',
-          lineHeight: 1.4,
-        }}
-      >
-        <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
-        <span>
-          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows only the paragraphs that changed in that version, with the page they are on and a bar beside them in the colour of the person who made them (additions highlighted, removals struck through); “Compared with now” shows what changed since. Restore rolls back both text and formatting.
-        </span>
-      </div>
-
-      {naming ? (
-        <form
-          onSubmit={(event) => { event.preventDefault(); void saveNamedSnapshot() }}
-          style={{ display: 'flex', gap: '0.375rem' }}
-        >
-          <input
-            autoFocus
-            value={snapshotName}
-            onChange={(event) => setSnapshotName(event.target.value)}
-            placeholder="Name this snapshot, e.g. Before adviser's comments"
-            maxLength={180}
-            data-testid="snapshot-name"
-            className="settings-input"
-            style={{ flex: 1, height: '2rem', fontSize: '0.75rem' }}
-          />
-          <button type="submit" disabled={savingSnapshot || !snapshotName.trim()} className="btn-primary" style={{ fontSize: '0.75rem', padding: '0 0.75rem' }}>Save</button>
-          <button type="button" onClick={() => setNaming(false)} style={diffButtonStyle(false)}>Cancel</button>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setNaming(true)} style={{ ...diffButtonStyle(false), alignSelf: 'flex-start' }} data-testid="save-snapshot">
-          <Bookmark style={{ width: '12px', height: '12px' }} /> Save snapshot
-        </button>
-      )}
-
-      {error && (
-        <p style={{ fontSize: '0.75rem', color: 'var(--destructive)', margin: 0 }}>{error}</p>
-      )}
-
-      {/* Everyone who has edited, newest first, each in their colour. */}
-      {contributorSummary(versions).length > 0 && (
-        <div data-testid="history-contributors" style={{ padding: '0.5rem 0.625rem', borderRadius: '0.5rem', border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
-          <p style={{ margin: '0 0 0.375rem', display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', fontWeight: 600 }}>
-            <Users style={{ width: '13px', height: '13px', color: 'var(--primary)' }} /> Contributors
-          </p>
-          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-            {contributorSummary(versions).map((person) => (
-              <li key={person.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontSize: '0.6875rem' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', minWidth: 0, fontWeight: 500 }}>
-                  <AuthorDot id={person.id} />
-                  <span style={{ overflowWrap: 'anywhere' }}>{person.name}</span>
-                </span>
-                <span style={{ color: 'var(--muted-foreground)', flexShrink: 0 }}>last edit {formatStamp(person.lastEdit)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {loading ? (
-        <p style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', margin: 0 }}>Loading history…</p>
-      ) : versions.length === 0 ? (
-        <p style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', margin: 0 }}>
-          No snapshots yet. Versions are captured automatically as you edit.
-        </p>
-      ) : (
-        versions.map((v, idx) => {
+  /** One version: a leaf of its session, or on its own when it is the only version of its session. */
+  function renderVersion(v: DocumentVersion, idx: number): JSX.Element {
           const delta =
             v.word_count != null && idx + 1 < versions.length && versions[idx + 1].word_count != null
               ? v.word_count - (versions[idx + 1].word_count ?? 0)
@@ -493,18 +474,182 @@ export default function HistoryPanel({
                       <button type="button" style={diffButtonStyle(diffMode === 'now')} onClick={() => void showDiff(v, idx, 'now')}>Compared with now</button>
                     </span>
                   </div>
-                  {comparison.note ? (
-                    <p className="change-summary">{comparison.note}</p>
-                  ) : comparison.diff && comparison.diff.hunks.length === 0 ? (
-                    <p className="change-summary">No wording changed{diffMode === 'version' ? ' in this version' : ' since this version'}: only formatting or layout, if anything.</p>
-                  ) : comparison.diff ? (
-                    <ChangeList diff={comparison.diff} color={comparison.color} pages={comparison.pages} variant="panel" />
-                  ) : null}
+                  {renderComparison(comparison, diffMode === 'version' ? 'in this version' : 'since this version')}
                 </div>
               )}
             </div>
           )
-        })
+  }
+
+  /** The versions saved one after another in one sitting, under their time: open it to see each version. */
+  function renderSession(session: VersionSession): JSX.Element {
+    const open = openSessions.has(session.key)
+    const newest = session.versions[0]
+    const before = versionBeforeSession(versions, session)
+    const delta = newest.word_count != null && before?.word_count != null ? newest.word_count - before.word_count : null
+    const people = contributorSummary(session.versions)
+    const notes = session.versions.map((v) => versionReasonLabel(v.reason)).filter((label): label is string => Boolean(label))
+    const numbers = session.versions.map((v) => v.version_number).filter((n): n is number => typeof n === 'number')
+    const sessionKey = `session:${session.key}`
+    return (
+      <div key={session.key} data-testid="version-session" className="history-session">
+        <button
+          type="button"
+          className="history-session-head"
+          aria-expanded={open}
+          onClick={() => setOpenSessions((keys) => {
+            const next = new Set(keys)
+            if (next.has(session.key)) next.delete(session.key)
+            else next.add(session.key)
+            return next
+          })}
+          data-testid="session-toggle"
+        >
+          <ChevronRight style={{ width: '14px', height: '14px', flexShrink: 0, transition: 'transform 120ms', transform: open ? 'rotate(90deg)' : 'none' }} />
+          <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+            <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600 }}>{sessionLabel(session)}</span>
+            <span style={{ display: 'block', fontSize: '0.6875rem', color: 'var(--muted-foreground)' }}>
+              {session.versions.length} versions
+              {numbers.length > 1 && ` (v${Math.min(...numbers)}–v${Math.max(...numbers)})`}
+              {delta != null && delta !== 0 && ` · ${delta > 0 ? '+' : ''}${delta} words`}
+            </span>
+          </span>
+          <span style={{ display: 'inline-flex', gap: '2px' }} title={people.map((p) => p.name).join(', ')}>
+            {people.map((person) => <AuthorDot key={person.id} id={person.id} />)}
+          </span>
+        </button>
+        {notes.length > 0 && (
+          <ul className="history-session-notes">
+            {notes.slice(0, 3).map((note, n) => <li key={n}>{note}</li>)}
+            {notes.length > 3 && <li>…and {notes.length - 3} more</li>}
+          </ul>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.375rem' }}>
+          <button type="button" onClick={() => setViewing(newest)} style={diffButtonStyle(false)} title="Open the last version of this session, with every version listed beside it">
+            <Eye style={{ width: '12px', height: '12px' }} /> View
+          </button>
+          <button type="button" onClick={() => void toggleSessionDiff(session)} style={diffButtonStyle(diffingId === sessionKey)} title="Everything changed in this session" data-testid="session-changes">
+            <Diff style={{ width: '12px', height: '12px' }} /> Changes
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleRestore(newest)}
+            disabled={restoringId === newest.version_id}
+            style={diffButtonStyle(false)}
+            title="Restore the document to how it was at the end of this session; open the session to restore an earlier version"
+          >
+            <RotateCcw style={{ width: '12px', height: '12px' }} /> Restore
+          </button>
+        </div>
+        {diffingId === sessionKey && comparison && (
+          <div data-testid="session-diff" style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+            <div className="history-diff-head">
+              <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem' }}>
+                Changes in this session by
+                {people.map((person, n) => (
+                  <span key={person.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <AuthorDot id={person.id} /> <strong style={{ color: 'var(--foreground)' }}>{person.name}</strong>{n < people.length - 1 ? ',' : ''}
+                  </span>
+                ))}
+              </span>
+            </div>
+            {renderComparison(comparison, 'in this session')}
+          </div>
+        )}
+        {open && (
+          <div className="history-session-leaves" data-testid="session-versions">
+            {session.versions.map((v, n) => renderVersion(v, session.indexes[n]))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function renderComparison(shown: Comparison, where: string): JSX.Element | null {
+    if (shown.note) return <p className="change-summary">{shown.note}</p>
+    if (shown.diff && shown.diff.hunks.length === 0) return <p className="change-summary">No wording changed {where}: only formatting or layout, if anything.</p>
+    return shown.diff ? <ChangeList diff={shown.diff} color={shown.color} pages={shown.pages} variant="panel" /> : null
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', padding: '0.5rem 0.75rem 1rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.5rem',
+          padding: '0.5rem 0.625rem',
+          borderRadius: '0.5rem',
+          backgroundColor: 'var(--secondary)',
+          fontSize: '0.75rem',
+          color: 'var(--muted-foreground)',
+          lineHeight: 1.4,
+        }}
+      >
+        <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
+        <span>
+          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows only the paragraphs that changed in that version, with the page they are on and a bar beside them in the colour of the person who made them (additions highlighted, removals struck through); “Compared with now” shows what changed since. Restore rolls back both text and formatting.
+        </span>
+      </div>
+
+      {naming ? (
+        <form
+          onSubmit={(event) => { event.preventDefault(); void saveNamedSnapshot() }}
+          style={{ display: 'flex', gap: '0.375rem' }}
+        >
+          <input
+            autoFocus
+            value={snapshotName}
+            onChange={(event) => setSnapshotName(event.target.value)}
+            placeholder="Name this snapshot, e.g. Before adviser's comments"
+            maxLength={180}
+            data-testid="snapshot-name"
+            className="settings-input"
+            style={{ flex: 1, height: '2rem', fontSize: '0.75rem' }}
+          />
+          <button type="submit" disabled={savingSnapshot || !snapshotName.trim()} className="btn-primary" style={{ fontSize: '0.75rem', padding: '0 0.75rem' }}>Save</button>
+          <button type="button" onClick={() => setNaming(false)} style={diffButtonStyle(false)}>Cancel</button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setNaming(true)} style={{ ...diffButtonStyle(false), alignSelf: 'flex-start' }} data-testid="save-snapshot">
+          <Bookmark style={{ width: '12px', height: '12px' }} /> Save snapshot
+        </button>
+      )}
+
+      {error && (
+        <p style={{ fontSize: '0.75rem', color: 'var(--destructive)', margin: 0 }}>{error}</p>
+      )}
+
+      {/* Everyone who has edited, newest first, each in their colour. */}
+      {contributorSummary(versions).length > 0 && (
+        <div data-testid="history-contributors" style={{ padding: '0.5rem 0.625rem', borderRadius: '0.5rem', border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
+          <p style={{ margin: '0 0 0.375rem', display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', fontWeight: 600 }}>
+            <Users style={{ width: '13px', height: '13px', color: 'var(--primary)' }} /> Contributors
+          </p>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+            {contributorSummary(versions).map((person) => (
+              <li key={person.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontSize: '0.6875rem' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', minWidth: 0, fontWeight: 500 }}>
+                  <AuthorDot id={person.id} />
+                  <span style={{ overflowWrap: 'anywhere' }}>{person.name}</span>
+                </span>
+                <span style={{ color: 'var(--muted-foreground)', flexShrink: 0 }}>last edit {formatStamp(person.lastEdit)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {loading ? (
+        <p style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', margin: 0 }}>Loading history…</p>
+      ) : versions.length === 0 ? (
+        <p style={{ fontSize: '0.75rem', color: 'var(--muted-foreground)', margin: 0 }}>
+          No snapshots yet. Versions are captured automatically as you edit.
+        </p>
+      ) : (
+        groupVersionSessions(versions).map((session) =>
+          session.versions.length === 1 ? renderVersion(session.versions[0], session.indexes[0]) : renderSession(session),
+        )
       )}
       {viewing && documentId && (
         <VersionSnapshotViewer
@@ -516,6 +661,10 @@ export default function HistoryPanel({
           canTake={canTake}
           onInsert={(html) => onInsertHtml?.(html)}
           onClose={() => setViewing(null)}
+          versions={versions}
+          onSelect={setViewing}
+          onRestore={(version) => { void handleRestore(version).then(() => setViewing(null)) }}
+          restoring={restoringId === viewing.version_id}
         />
       )}
     </div>
