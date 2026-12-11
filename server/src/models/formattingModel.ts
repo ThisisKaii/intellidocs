@@ -323,5 +323,5 @@ export async function setDocumentPreset(
 
   // Preset-only changes need their own history entry so the user can roll
   // previous the format state back even when no content was touched.
-  if (data) void snapshotDocumentVersion(data as Document, 'preset')
+  if (data) void snapshotDocumentVersion(data as Document, 'preset', false, userId)
 }

@@ -1,3 +1,5 @@
+import { isAuthorColor } from './authorColors'
+
 export interface DiffToken {
   text: string
   type: 'same' | 'add' | 'del'
@@ -48,6 +50,31 @@ export function diffWords(originalHtml: string, revisedHtml: string): DiffToken[
   return out
 }
 
+/** A run of unchanged words left out of a comparison. */
+type ShownToken = DiffToken | { text: ''; type: 'gap' }
+
+/**
+ * Keeps only the changes and `context` unchanged words on each side of them, so a small change in a
+ * long document is in view at once; each stretch left out becomes one "…". A comparison with no
+ * change at all is kept whole.
+ */
+function withContext(tokens: DiffToken[], context: number): ShownToken[] {
+  const changed = tokens.map((token) => token.type !== 'same')
+  if (!changed.includes(true)) return tokens
+  const near = (index: number): boolean => {
+    for (let k = Math.max(0, index - context); k <= Math.min(tokens.length - 1, index + context); k += 1) {
+      if (changed[k]) return true
+    }
+    return false
+  }
+  const out: ShownToken[] = []
+  tokens.forEach((token, index) => {
+    if (near(index)) out.push(token)
+    else if (out[out.length - 1]?.type !== 'gap') out.push({ text: '', type: 'gap' })
+  })
+  return out
+}
+
 /** Escape text so diff words are never re-parsed as markup. */
 function escapeDiffText(text: string): string {
   return text
@@ -63,11 +90,16 @@ function escapeDiffText(text: string): string {
  * must be the full document HTML; comparing against a shortened summary would show
  * everything past the cut-off as deleted.
  */
-export function diffToHtml(snapshotHtml: string, currentHtml: string): string {
-  return diffWords(snapshotHtml, currentHtml)
+export function diffToHtml(snapshotHtml: string, currentHtml: string, authorColor?: string, context?: number): string {
+  // With the author's colour (from authorColors), the changes are highlighted in it, as Google Docs
+  // shows who made them; only a colour from that palette is ever written into the markup.
+  const by = authorColor && isAuthorColor(authorColor) ? ` diff-by-author" style="--author: ${authorColor}` : ''
+  const tokens = diffWords(snapshotHtml, currentHtml)
+  return (context === undefined ? tokens : withContext(tokens, context))
     .map((token) => {
-      if (token.type === 'add') return `<span class="diff-add">${escapeDiffText(token.text)}</span>`
-      if (token.type === 'del') return `<span class="diff-del">${escapeDiffText(token.text)}</span>`
+      if (token.type === 'gap') return '<span class="diff-gap">…</span>'
+      if (token.type === 'add') return `<span class="diff-add${by}">${escapeDiffText(token.text)}</span>`
+      if (token.type === 'del') return `<span class="diff-del${by}">${escapeDiffText(token.text)}</span>`
       return escapeDiffText(token.text)
     })
     .join(' ')

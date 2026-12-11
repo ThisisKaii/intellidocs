@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { PLANS } from '@/lib/planFeatures'
 import { api, type DocumentVersion } from '@/services/api'
 import { diffToHtml } from '@/lib/htmlDiff'
+import { authorColor } from '@/lib/authorColors'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
 import { DOCUMENT_SAVED_EVENT, type DocumentSavedDetail } from '@/lib/documentSavedEvent'
 
@@ -49,7 +50,32 @@ export function versionReasonLabel(reason: string | null | undefined): string | 
   return assistant ? `Before the assistant changed: ${assistant[1]}` : reason
 }
 
-/** Everyone who edited a shared document, with their latest edit, newest first. */
+/** A person's colour dot, as Google Docs marks each editor in version history. */
+function AuthorDot({ id }: { id: string }): JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="author-dot"
+      style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: authorColor(id), flexShrink: 0 }}
+    />
+  )
+}
+
+/** The people of a version, the one who saved it first. */
+export function versionAuthors(version: DocumentVersion): Array<{ id: string; name: string }> {
+  const people = [...(version.contributor_names ?? [])]
+  const saver = people.findIndex((person) => person.id === version.edited_by)
+  if (saver > 0) people.unshift(...people.splice(saver, 1))
+  return people
+}
+
+/** Unchanged words kept on each side of a change; longer unchanged stretches show as "…". */
+const DIFF_CONTEXT = 12
+
+/** What a comparison shows: the changes made in a version, or the version against the document now. */
+type DiffMode = 'version' | 'now'
+
+/** Everyone who edited the document, with their latest edit, newest first. */
 export function contributorSummary(versions: DocumentVersion[]): Array<{ id: string; name: string; lastEdit: string }> {
   const people = new Map<string, { id: string; name: string; lastEdit: string }>()
   for (const version of versions) {
@@ -87,6 +113,7 @@ export default function HistoryPanel({
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [diffingId, setDiffingId] = useState<string | null>(null)
   const [diffHtml, setDiffHtml] = useState<string | null>(null)
+  const [diffMode, setDiffMode] = useState<DiffMode>('version')
   // A reload after a save refreshes the list in place, without the "Loading history…" flash.
   const quietReloadRef = useRef(false)
 
@@ -169,21 +196,42 @@ export default function HistoryPanel({
     }
   }
 
-  async function toggleDiff(v: DocumentVersion): Promise<void> {
+  /**
+   * Shows a version's changes. By default, as Google Docs does, what changed in that version (against
+   * the version before it), highlighted in the colour of the person who saved it; "Compared with now"
+   * shows the version against the current document instead.
+   */
+  async function showDiff(v: DocumentVersion, index: number, mode: DiffMode): Promise<void> {
+    setDiffingId(v.version_id)
+    setDiffMode(mode)
+    setDiffHtml(null)
+    try {
+      const body = (await withBody(v)).content
+      if (mode === 'now') {
+        // A tab's version is compared with that tab; a whole-document version with the whole document.
+        const current = !v.tab_id && loadCurrentHtml ? await loadCurrentHtml() : currentHtml
+        setDiffHtml(diffToHtml(body, current, undefined, DIFF_CONTEXT))
+        return
+      }
+      // The version before this one of the same tab (or of the whole document). The oldest version
+      // has none: all of its text is what it added.
+      const previous = versions.slice(index + 1).find((other) => (other.tab_id ?? null) === (v.tab_id ?? null))
+      const before = previous ? (await withBody(previous)).content : ''
+      const saver = versionAuthors(v)[0]
+      setDiffHtml(diffToHtml(before, body, saver ? authorColor(saver.id) : undefined, DIFF_CONTEXT))
+    } catch {
+      setError('Could not load the versions to compare.')
+      setDiffingId(null)
+    }
+  }
+
+  async function toggleDiff(v: DocumentVersion, index: number): Promise<void> {
     if (diffingId === v.version_id) {
       setDiffingId(null)
       setDiffHtml(null)
       return
     }
-    setDiffingId(v.version_id)
-    try {
-      // A tab's version is compared with that tab; a whole-document version with the whole document.
-      const current = !v.tab_id && loadCurrentHtml ? await loadCurrentHtml() : currentHtml
-      setDiffHtml(diffToHtml((await withBody(v)).content, current))
-    } catch {
-      setError('Could not load the document to compare.')
-      setDiffingId(null)
-    }
+    await showDiff(v, index, 'version')
   }
 
   return (
@@ -203,7 +251,7 @@ export default function HistoryPanel({
       >
         <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
         <span>
-          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. “Show Changes” compares a snapshot to the current text — additions in green, removals struck through red. Restore rolls back both text and formatting.
+          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows what changed in that version, in the colour of the person who made it (additions highlighted, removals struck through), or the version compared with the current text. Restore rolls back both text and formatting.
         </span>
       </div>
 
@@ -235,7 +283,7 @@ export default function HistoryPanel({
         <p style={{ fontSize: '0.75rem', color: 'var(--destructive)', margin: 0 }}>{error}</p>
       )}
 
-      {/* Shared documents only: who has edited, newest first. */}
+      {/* Everyone who has edited, newest first, each in their colour. */}
       {contributorSummary(versions).length > 0 && (
         <div data-testid="history-contributors" style={{ padding: '0.5rem 0.625rem', borderRadius: '0.5rem', border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
           <p style={{ margin: '0 0 0.375rem', display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', fontWeight: 600 }}>
@@ -243,8 +291,11 @@ export default function HistoryPanel({
           </p>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
             {contributorSummary(versions).map((person) => (
-              <li key={person.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.6875rem' }}>
-                <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.name}</span>
+              <li key={person.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontSize: '0.6875rem' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', minWidth: 0, fontWeight: 500 }}>
+                  <AuthorDot id={person.id} />
+                  <span style={{ overflowWrap: 'anywhere' }}>{person.name}</span>
+                </span>
                 <span style={{ color: 'var(--muted-foreground)', flexShrink: 0 }}>last edit {formatStamp(person.lastEdit)}</span>
               </li>
             ))}
@@ -341,12 +392,15 @@ export default function HistoryPanel({
                       {versionReasonLabel(v.reason)}
                     </p>
                   )}
-                  {(v.contributor_names?.length ?? 0) > 0 && (
-                    <p data-testid="version-authors" style={{ margin: '0.125rem 0', display: 'flex', alignItems: 'flex-start', gap: '0.25rem', fontSize: '0.6875rem', color: 'var(--foreground)' }}>
-                      <Users style={{ width: '11px', height: '11px', color: 'var(--muted-foreground)', flexShrink: 0 }} />
-                      <span style={{ overflowWrap: 'anywhere' }}>
-                        Edited by {(v.contributor_names ?? []).map((person) => person.name).join(', ')}
-                      </span>
+                  {versionAuthors(v).length > 0 && (
+                    <p data-testid="version-authors" style={{ margin: '0.125rem 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem 0.5rem', fontSize: '0.6875rem', color: 'var(--foreground)' }}>
+                      <span style={{ color: 'var(--muted-foreground)' }}>Edited by</span>
+                      {versionAuthors(v).map((person) => (
+                        <span key={person.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', overflowWrap: 'anywhere' }}>
+                          <AuthorDot id={person.id} />
+                          {person.name}
+                        </span>
+                      ))}
                     </p>
                   )}
                   <p style={{ margin: 0, fontSize: '0.65625rem', color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -369,7 +423,8 @@ export default function HistoryPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void toggleDiff(v)}
+                  onClick={() => void toggleDiff(v, idx)}
+                  title="What changed in this version, in the colour of who changed it"
                   style={diffButtonStyle(diffingId === v.version_id)}
                 >
                   <Diff style={{ width: '12px', height: '12px' }} />
@@ -401,11 +456,25 @@ export default function HistoryPanel({
                 </div>
               </div>
               {diffingId === v.version_id && diffHtml && (
-                <div
-                  className="history-diff"
-                  // Rendered from a sanitized token sequence produced by diffWords.
-                  dangerouslySetInnerHTML={{ __html: diffHtml }}
-                />
+                <div className="history-diff" data-testid="version-diff">
+                  <div className="history-diff-head">
+                    {diffMode === 'version' && versionAuthors(v)[0] ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        Changes by <AuthorDot id={versionAuthors(v)[0].id} />
+                        <strong style={{ color: 'var(--foreground)' }}>{versionAuthors(v)[0].name}</strong>
+                        {versionAuthors(v).length > 1 && <> · also edited: {versionAuthors(v).slice(1).map((p) => p.name).join(', ')}</>}
+                      </span>
+                    ) : (
+                      <span>{diffMode === 'version' ? 'Changes in this version' : 'This version compared with the document now'}</span>
+                    )}
+                    <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: '0.25rem' }}>
+                      <button type="button" style={diffButtonStyle(diffMode === 'version')} onClick={() => void showDiff(v, idx, 'version')}>This version</button>
+                      <button type="button" style={diffButtonStyle(diffMode === 'now')} onClick={() => void showDiff(v, idx, 'now')}>Compared with now</button>
+                    </span>
+                  </div>
+                  {/* Rendered from a sanitized token sequence produced by diffWords. */}
+                  <div dangerouslySetInnerHTML={{ __html: diffHtml }} />
+                </div>
               )}
             </div>
           )

@@ -37,14 +37,14 @@ export async function isDocumentShared(doc: { id: string; share_token?: string |
 
 /**
  * The author columns of a new version: who saved it and everyone who edited since the last one.
- * A private document records none (the history looks as it always did).
+ * Every document records them, a private one too, so History always says who made each change.
  */
 export async function versionAuthorFields(
   doc: { id: string; share_token?: string | null },
   editorId?: string,
 ): Promise<{ edited_by?: string | null; contributors?: string[] }> {
   const contributors = takeContributors(doc.id, editorId)
-  if (!(await isDocumentShared(doc))) return {}
+  if (contributors.length === 0 && !editorId) return {}
   return { edited_by: editorId ?? null, contributors }
 }
 

@@ -3,8 +3,10 @@
 
 usage: ml/venv/Scripts/python docs/manuscript/figures/chapter_3/gantt_chart.py [--scale 4]
 
-Drawn sharp (the panel found the old picture blurred), with the workbook's tasks, leads, dates and colours;
-each bar is computed from its dates (week 1 = days 1-7, week 2 = 8-14, week 3 = 15-21, week 4 = 22 onward).
+Drawn sharp (the panel found the old picture blurred), with the workbook's tasks, leads and dates, in the
+layout of the panel's reference chart: each task's first week is the target (yellow), the weeks between are in
+progress (green) and its last week is done (blue), with a legend below. Each bar is computed from its dates
+(week 1 = days 1-7, week 2 = 8-14, week 3 = 15-21, week 4 = 22 onward).
 """
 
 from __future__ import annotations
@@ -72,30 +74,52 @@ def week_index(d: date) -> int:
     return (d.month - 5) * 4 + w
 
 
+# Colours of the panel's reference chart: cyan header, light-blue phase rows, and the three task states.
+HEAD, PHASE = "#00b0f0", "#b4c6e7"
+TARGET, PROGRESS, DONE = "#ffff00", "#92d050", "#0070c0"
+LEGEND = [("Target", TARGET), ("In Progress", PROGRESS), ("Done", DONE)]
+
+
+def week_colour(i: int, a: int, b: int) -> str:
+    """A task's weeks: its first week is the target, the weeks between are in progress, its last week is done.
+    A one-week task is done in that week. Every task of the project is finished (December 2026)."""
+    if i < a or i > b:
+        return "#fff"
+    if a == b or i == b:
+        return DONE
+    return TARGET if i == a else PROGRESS
+
+
 def render_html() -> str:
-    GREEN, BLUE, BAR, GREY = "#70ad47", "#b4c7e7", "#ffff00", "#f2f2f2"
     cell = 'border:1px solid #000;padding:2px 5px;white-space:nowrap;'
     wk = 'border:1px solid #000;width:15px;padding:0;'
-    head1 = (f'<tr><th rowspan="2" style="{cell}background:{GREEN};">Task ID</th><th rowspan="2" style="{cell}background:{GREEN};text-align:left">Tasks</th>'
-             f'<th rowspan="2" style="{cell}background:{GREEN};text-align:left">Lead</th><th rowspan="2" style="{cell}background:{GREEN}">Start Date</th>'
-             f'<th rowspan="2" style="{cell}background:{GREEN}">End Date</th>'
-             + "".join(f'<th colspan="4" style="{cell}background:{GREEN};text-align:center">{m}</th>' for m in MONTHS) + '</tr>')
-    head2 = '<tr>' + "".join(f'<th style="{wk}background:{GREEN};font-weight:normal;text-align:center">{i}</th>' for _ in MONTHS for i in range(1, 5)) + '</tr>'
+    th = f'{cell}background:{HEAD};color:#fff;font-weight:700;'
+    head1 = (f'<tr><th rowspan="2" style="{th}">Task ID</th><th rowspan="2" style="{th}">Tasks</th>'
+             f'<th rowspan="2" style="{th}">Lead</th><th rowspan="2" style="{th}">Start Date</th>'
+             f'<th rowspan="2" style="{th}">End Date</th>'
+             + "".join(f'<th colspan="4" style="{th}text-align:center">{m}</th>' for m in MONTHS) + '</tr>')
+    head2 = '<tr>' + "".join(f'<th style="{wk}background:#fff;font-weight:700;text-align:center">{i}</th>' for _ in MONTHS for i in range(1, 5)) + '</tr>'
     body = []
     for row in ROWS:
         if len(row) == 2:
             tid, name = row
-            body.append(f'<tr><td style="{cell}background:{BLUE};text-align:right">{tid}</td><td style="{cell}background:{BLUE}">{escape(name)}</td>'
-                        f'<td style="{cell}background:{BLUE}"></td><td style="{cell}background:{BLUE}"></td><td style="{cell}background:{BLUE}"></td>'
-                        + "".join(f'<td style="{wk}background:{BLUE}"></td>' for _ in range(32)) + '</tr>')
+            body.append(f'<tr><td style="{cell}background:{PHASE};text-align:right;font-weight:700">{tid}</td>'
+                        f'<td style="{cell}background:{PHASE};font-weight:700">{escape(name)}</td>'
+                        f'<td style="{cell}background:{PHASE}"></td><td style="{cell}background:{PHASE}"></td><td style="{cell}background:{PHASE}"></td>'
+                        + "".join(f'<td style="{wk}background:{PHASE}"></td>' for _ in range(32)) + '</tr>')
             continue
         tid, name, lead, start, end = row
         a, b = week_index(parse(start)), week_index(parse(end))
-        weeks = "".join(f'<td style="{wk}background:{BAR if a <= i <= b else "#fff"}"></td>' for i in range(32))
-        body.append(f'<tr><td style="{cell}background:{BLUE};text-align:right">{tid}</td><td style="{cell}background:{GREY}">{escape(name)}</td>'
-                    f'<td style="{cell}">{escape(lead)}</td><td style="{cell}text-align:right">{start}</td><td style="{cell}text-align:right">{end}</td>{weeks}</tr>')
-    return (f'<table id="g" style="border-collapse:collapse;font-family:\'Times New Roman\',Times,serif;font-size:13px;background:#fff">'
-            f'{head1}{head2}{"".join(body)}</table>')
+        weeks = "".join(f'<td style="{wk}background:{week_colour(i, a, b)}"></td>' for i in range(32))
+        body.append(f'<tr><td style="{cell}text-align:right">{tid}</td><td style="{cell}">{escape(name)}</td>'
+                    f'<td style="{cell}">{escape(lead)}</td><td style="{cell}text-align:center">{start}</td>'
+                    f'<td style="{cell}text-align:center">{end}</td>{weeks}</tr>')
+    legend = (f'<table style="border-collapse:collapse;margin:14px 0 0 40px;font-size:13px">'
+              f'<tr><td style="{cell}background:{PHASE};font-weight:700;width:180px">LEGENDS:</td><td style="{cell}background:{PHASE};width:150px"></td></tr>'
+              + "".join(f'<tr><td style="{cell}">{label}</td><td style="{cell}background:{colour}"></td></tr>' for label, colour in LEGEND)
+              + '</table>')
+    return (f'<div id="g" style="display:inline-block;background:#fff;font-family:\'Times New Roman\',Times,serif;font-size:13px">'
+            f'<table style="border-collapse:collapse">{head1}{head2}{"".join(body)}</table>{legend}</div>')
 
 
 def main() -> None:

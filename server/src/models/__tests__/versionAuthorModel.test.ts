@@ -34,10 +34,14 @@ describe('versionAuthorModel', () => {
     await expect(versionAuthorFields({ id: 'd1', share_token: null }, 'ana')).resolves.toEqual({ edited_by: 'ana', contributors: ['ben', 'ana'] })
   })
 
-  it('records nothing on a private document, and forgets the noted editors', async () => {
+  it('records the author on a private document too, and forgets the noted editors', async () => {
     noteContributor('d1', 'ana')
-    await expect(versionAuthorFields({ id: 'd1', share_token: null }, 'ana')).resolves.toEqual({})
+    await expect(versionAuthorFields({ id: 'd1', share_token: null }, 'ana')).resolves.toEqual({ edited_by: 'ana', contributors: ['ana'] })
     expect(takeContributors('d1')).toEqual([])
+  })
+
+  it('records nothing when no one is known (a system snapshot)', async () => {
+    await expect(versionAuthorFields({ id: 'd1', share_token: null })).resolves.toEqual({})
   })
 
   it('treats a live share link as shared', async () => {

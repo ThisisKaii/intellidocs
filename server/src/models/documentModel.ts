@@ -1,4 +1,4 @@
-import { namesFor, noteContributor, versionAuthorFields } from './versionAuthorModel'
+import { isDocumentShared, namesFor, noteContributor, versionAuthorFields } from './versionAuthorModel'
 import { professorFeaturesEnabled } from '../utils/features'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
@@ -700,7 +700,7 @@ export async function snapshotDocumentVersion(
   doc: Document,
   reason = 'autosave',
   force = false,
-  /** Who saved this version; recorded (with everyone who edited since) on shared documents only. */
+  /** Who saved this version; recorded with everyone who edited since the version before. */
   editorId?: string,
 ): Promise<void> {
   // A tabbed document's row holds only its skeleton: its versions are kept per tab
@@ -776,10 +776,23 @@ export async function getDocumentVersions(
 
   if (error) throw new Error(`Failed to list document versions: ${error.message}`)
   const versions = ((data as unknown as DocumentVersion[] | null) || []).map((version) => ({ ...version, content: version.content ?? '' }))
+  // Versions saved before authors were recorded (or before migration 057): on a document never
+  // shared, only its owner could have edited them.
+  if (versions.some((version) => !version.edited_by && !(version.contributors?.length))) {
+    const shared = await isDocumentShared(doc).catch(() => true)
+    if (!shared) {
+      for (const version of versions) {
+        if (!version.edited_by && !(version.contributors?.length)) {
+          version.edited_by = doc.user_id
+          version.contributors = [doc.user_id]
+        }
+      }
+    }
+  }
   return withAuthorNames(versions)
 }
 
-/** Add display names for each version's editor and contributors (shared documents only have them). */
+/** Add display names for each version's editor and contributors. */
 async function withAuthorNames(versions: DocumentVersion[]): Promise<DocumentVersion[]> {
   const ids = versions.flatMap((version) => [version.edited_by ?? null, ...(version.contributors ?? [])]).filter((id): id is string => Boolean(id))
   if (ids.length === 0) return versions

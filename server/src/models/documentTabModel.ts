@@ -306,7 +306,7 @@ async function snapshotTab(doc: Document, tab: TabState, reason: string, force =
       orientation: doc.orientation,
       editor_prefs: buildFormatSnapshot(doc),
       reason,
-      // Who edited, on shared documents only (migration 057).
+      // Who edited (migration 057).
       ...(await versionAuthorFields(doc, editorId)),
     }
     let { error } = await supabase.from('document_versions').insert(row)
