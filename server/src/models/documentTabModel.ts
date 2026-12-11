@@ -11,6 +11,7 @@ import {
   getDocumentMetaForUser,
   invalidateDocumentCache,
   markVersionSnapshot,
+  scheduleTrailingVersion,
   supabase,
   versionSnapshotDue,
 } from './documentModel'
@@ -290,7 +291,11 @@ interface TabState {
 async function snapshotTab(doc: Document, tab: TabState, reason: string, force = false, editorId?: string): Promise<void> {
   const throttleKey = `${doc.id}:${tab.tab_id}`
   try {
-    if (!force && !(await versionSnapshotDue(throttleKey))) return
+    if (!force && !(await versionSnapshotDue(throttleKey))) {
+      // The tab's last edit still gets its version once the window passes (documentModel).
+      scheduleTrailingVersion(throttleKey, async () => snapshotTab(doc, await getTab(doc.id, tab.tab_id), reason, false, editorId))
+      return
+    }
     const row: Record<string, unknown> = {
       document_id: doc.id,
       user_id: doc.user_id,

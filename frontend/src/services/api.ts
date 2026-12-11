@@ -1711,26 +1711,32 @@ export const api = {
     unpin: async (id: string): Promise<null> => {
       return fetchAPI<null>(`documents/${id}/pin`, { method: 'DELETE' })
     },
-    /** List version snapshots for a document (owner only, newest first). */
-    /** The version history, newest first, without each version's text (content is ''): see `version`. */
-    versions: async (id: string, tabId?: string | null): Promise<DocumentVersion[]> => {
-      return fetchAPI<DocumentVersion[]>(`documents/${id}/versions${tabId ? `?tab=${encodeURIComponent(tabId)}` : ''}`)
+    /**
+     * The version history, newest first, without each version's text (content is ''): see `version`.
+     * The owner and editors may read it; a collaborator who joined by link passes the link's token.
+     */
+    versions: async (id: string, tabId?: string | null, shareToken?: string | null): Promise<DocumentVersion[]> => {
+      const query = new URLSearchParams()
+      if (tabId) query.set('tab', tabId)
+      if (shareToken) query.set('shareToken', shareToken)
+      const suffix = query.toString() ? `?${query.toString()}` : ''
+      return fetchAPI<DocumentVersion[]>(`documents/${id}/versions${suffix}`)
     },
     /** One version with its text, for comparing or restoring it. */
-    version: async (id: string, versionId: string): Promise<DocumentVersion> => {
-      return fetchAPI<DocumentVersion>(`documents/${id}/versions/${encodeURIComponent(versionId)}`)
+    version: async (id: string, versionId: string, shareToken?: string | null): Promise<DocumentVersion> => {
+      return fetchAPI<DocumentVersion>(`documents/${id}/versions/${encodeURIComponent(versionId)}${shareQuery(shareToken)}`)
     },
     /** Restore a specific version snapshot, returning the restored document. */
     /** Save the document (or one tab) as a named version now, e.g. before the assistant changes it. */
-    checkpoint: async (id: string, reason: string, tabId?: string | null): Promise<void> => {
-      await fetchAPI<{ ok: boolean }>(`documents/${id}/versions`, {
+    checkpoint: async (id: string, reason: string, tabId?: string | null, shareToken?: string | null): Promise<void> => {
+      await fetchAPI<{ ok: boolean }>(`documents/${id}/versions${shareQuery(shareToken)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(tabId ? { reason, tabId } : { reason }),
       })
     },
-    restoreVersion: async (id: string, versionId: string): Promise<DocumentRecord> => {
-      return fetchAPI<DocumentRecord>(`documents/${id}/versions/${versionId}/restore`, {
+    restoreVersion: async (id: string, versionId: string, shareToken?: string | null): Promise<DocumentRecord> => {
+      return fetchAPI<DocumentRecord>(`documents/${id}/versions/${versionId}/restore${shareQuery(shareToken)}`, {
         method: 'POST',
       })
     },

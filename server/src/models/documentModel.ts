@@ -695,6 +695,31 @@ export async function markVersionSnapshot(documentId: string): Promise<void> {
   await redis.set(`version:${documentId}:last`, String(Date.now()), { EX: 3600 })
 }
 
+/** Trailing versions waiting for their throttle window to pass, by throttle key. */
+const trailingVersions = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * A save that fell inside the throttle window cut no version, so the last edit of a session (often a
+ * collaborator's, saved seconds after someone else's) would reach History only when someone saved
+ * again. Cut it once the window has passed, unless a later version already holds that save.
+ */
+export function scheduleTrailingVersion(key: string, run: () => Promise<void>): void {
+  // Unit tests drive saves with mocks; a timer firing into the next test would break it.
+  if (process.env.NODE_ENV === 'test' || trailingVersions.has(key)) return
+  const throttledAt = Date.now()
+  const timer = setTimeout(() => {
+    trailingVersions.delete(key)
+    void (async () => {
+      const redis = await getRedisClient()
+      const last = Number(await redis.get(`version:${key}:last`))
+      if (last >= throttledAt) return // a later version already includes this save
+      await run()
+    })().catch(() => { /* best-effort, like every snapshot */ })
+  }, VERSION_THROTTLE_MS + 250)
+  timer.unref?.()
+  trailingVersions.set(key, timer)
+}
+
 /** Insert a new version snapshot, throttled to avoid a row per keystroke unless `force`. */
 export async function snapshotDocumentVersion(
   doc: Document,
@@ -707,7 +732,13 @@ export async function snapshotDocumentVersion(
   // (documentTabModel), and a skeleton restored as a version would empty every tab.
   if (hasTabBreaks(doc.content)) return
   try {
-    if (!force && !(await versionSnapshotDue(doc.id))) return
+    if (!force && !(await versionSnapshotDue(doc.id))) {
+      scheduleTrailingVersion(doc.id, async () => {
+        const latest = await getDocumentById(doc.id, doc.user_id)
+        await snapshotDocumentVersion(latest, reason, false, editorId)
+      })
+      return
+    }
 
     const snapshot: Record<string, unknown> = {
       document_id: doc.id,
@@ -756,9 +787,11 @@ export async function getDocumentVersions(
   /** Leave out versions older than this (the plan's history window). */
   since?: string,
   userEmail?: string,
+  /** The share link the document was opened through, for a collaborator who joined by link. */
+  shareToken?: string,
 ): Promise<DocumentVersion[]> {
-  // The owner, or anyone who may edit the shared document, may read its history.
-  const doc = await getDocumentForHistory(documentId, userId, userEmail)
+  // The owner, or anyone who may edit the shared document (invited or by link), may read its history.
+  const doc = await getDocumentForHistory(documentId, userId, userEmail, shareToken)
 
   // The list leaves out each version's body (content, content_json): for a long manuscript that is
   // megabytes a row, and fifty of them timed the query out, so History could not open at all. A
@@ -805,17 +838,18 @@ async function withAuthorNames(versions: DocumentVersion[]): Promise<DocumentVer
 }
 
 /**
- * The document, when the user may read its history: its owner, or a collaborator who may edit it.
- * Anyone else gets 404, as for any document they cannot see.
+ * The document, when the user may read or restore its history: its owner, or a collaborator who may
+ * edit it, invited or through an edit link (`shareToken`). Anyone else gets 404, as for any
+ * document they cannot see.
  */
-async function getDocumentForHistory(documentId: string, userId: string, userEmail?: string): Promise<Document> {
+async function getDocumentForHistory(documentId: string, userId: string, userEmail?: string, shareToken?: string): Promise<Document> {
   try {
     return await getDocumentById(documentId, userId)
   } catch (error) {
     if ((error as { status?: number }).status !== 404) throw error
   }
-  const doc = await getDocumentForUser(documentId, userId, userEmail)
-  if (!(await canEditDocument(doc, userId))) {
+  const doc = await getDocumentForUser(documentId, userId, userEmail, shareToken)
+  if (!(await canEditDocument(doc, userId, shareToken))) {
     throw Object.assign(new Error('Document not found'), { status: 404 })
   }
   return doc
@@ -826,9 +860,15 @@ const VERSION_LIST_COLUMNS_BEFORE_TABS =
 const VERSION_LIST_COLUMNS = `${VERSION_LIST_COLUMNS_BEFORE_TABS}, tab_id, tab_title`
 const VERSION_LIST_COLUMNS_WITH_AUTHORS = `${VERSION_LIST_COLUMNS}, edited_by, contributors`
 
-/** One version with its body, for comparing or restoring it. Owner only, like the history itself. */
-export async function getDocumentVersion(documentId: string, userId: string, versionId: string, userEmail?: string): Promise<DocumentVersion> {
-  const doc = await getDocumentForHistory(documentId, userId, userEmail)
+/** One version with its body, for comparing or restoring it; whoever may read the history. */
+export async function getDocumentVersion(
+  documentId: string,
+  userId: string,
+  versionId: string,
+  userEmail?: string,
+  shareToken?: string,
+): Promise<DocumentVersion> {
+  const doc = await getDocumentForHistory(documentId, userId, userEmail, shareToken)
   const { data, error } = await supabase
     .from('document_versions')
     .select('*')
@@ -843,22 +883,23 @@ export async function getDocumentVersion(documentId: string, userId: string, ver
 /**
  * Save the document as it is now as a named version ("Before the assistant: page setup"), however
  * recently the last one was taken, so the history always has the moment before a big change.
- * Owner only, like the history itself. A tabbed document is checkpointed one tab at a time
+ * The owner or an editor, like the history itself. A tabbed document is checkpointed one tab at a time
  * (documentTabModel.checkpointTab); for it this returns the document without saving anything.
  */
-export async function checkpointDocumentVersion(documentId: string, userId: string, reason: string): Promise<Document> {
-  const doc = await getDocumentById(documentId, userId)
+export async function checkpointDocumentVersion(documentId: string, userId: string, reason: string, shareToken?: string): Promise<Document> {
+  const doc = await getDocumentForHistory(documentId, userId, undefined, shareToken)
   if (!hasTabBreaks(doc.content)) await snapshotDocumentVersion(doc, reason, true, userId)
   return doc
 }
 
-/** Fetch a single version snapshot (owner only). */
+/** Fetch a single version snapshot; whoever may read the history (owner or editor). */
 export async function getDocumentVersionById(
   documentId: string,
   versionId: string,
   userId: string,
+  shareToken?: string,
 ): Promise<DocumentVersion> {
-  await getDocumentById(documentId, userId)
+  await getDocumentForHistory(documentId, userId, undefined, shareToken)
 
   const { data, error } = await supabase
     .from('document_versions')
@@ -875,19 +916,24 @@ export async function getDocumentVersionById(
   return data
 }
 
-/** Restore a snapshot onto the document (newest state presumes latest content). */
+/**
+ * Restore a snapshot onto the document (newest state presumes latest content). The owner or any
+ * editor may restore, as in Google Docs; a collaborator who joined by link passes its `shareToken`.
+ */
 export async function restoreDocumentVersion(
   documentId: string,
   versionId: string,
   userId: string,
+  shareToken?: string,
 ): Promise<Document> {
-  const version = await getDocumentVersionById(documentId, versionId, userId)
+  const doc = await getDocumentForHistory(documentId, userId, undefined, shareToken)
+  const version = await getDocumentVersionById(documentId, versionId, userId, shareToken)
+  const reload = () => getDocumentForUser(documentId, userId, undefined, shareToken)
   // A version of one tab restores that tab only (migration 049).
   if (version.tab_id) {
-    const doc = await getDocumentById(documentId, userId)
     await restoreTabVersion(doc, { ...version, tab_id: version.tab_id })
     await invalidateDocumentCache(documentId)
-    return getDocumentById(documentId, userId)
+    return reload()
   }
   const prefs = readFormatSnapshot(version.editor_prefs)
 
@@ -910,7 +956,7 @@ export async function restoreDocumentVersion(
     formatting_preset: prefs.formatting_preset,
   }
   const restore = (payload: Record<string, unknown>) =>
-    supabase.from('documents').update(payload).eq('id', documentId).eq('user_id', userId).select().single()
+    supabase.from('documents').update(payload).eq('id', documentId).eq('user_id', doc.user_id).select().single()
 
   let { data, error } = await restore(restored)
   if (isUndefinedColumnError(error)) {
@@ -933,7 +979,7 @@ export async function restoreDocumentVersion(
   }
   if (hasTabBreaks(version.content)) {
     await invalidateDocumentCache(documentId)
-    return getDocumentById(documentId, userId)
+    return reload()
   }
   return restoredDoc
 }

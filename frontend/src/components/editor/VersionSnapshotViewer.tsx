@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Copy, CornerDownLeft, Lock, Loader2, X } from 'lucide-react'
 import { DOMSerializer } from '@tiptap/pm/model'
 import { api, type DocumentVersion } from '@/services/api'
-import { diffToHtml } from '@/lib/htmlDiff'
+import { diffBlocks } from '@/lib/blockDiff'
+import { ChangeList } from './ChangeList'
 import { editorExtensions } from './TiptapEditor'
 
 /** Extensions that react to typing or run checks; a read-only snapshot needs none of them (as on the originality page). */
@@ -20,9 +21,13 @@ const SNAPSHOT_EXTENSIONS = editorExtensions.filter((extension) => !INTERACTIVE_
 
 interface VersionSnapshotViewerProps {
   documentId: string
+  /** The share link a collaborator opened the document through. */
+  shareToken?: string | null
   version: DocumentVersion
-  /** The document as it is now, for "Highlight changes". */
+  /** The document as it is now, for "Show only changes". */
   currentHtml: string
+  /** The page of the current document each text is on (null when not found). */
+  findPages?: (texts: Array<string | null>) => Array<number | null>
   /** Free plan: the snapshot can be read but not copied or inserted. */
   canTake: boolean
   /** Insert HTML at the cursor of the current document. */
@@ -34,10 +39,16 @@ interface VersionSnapshotViewerProps {
  * An older version, read only, over the editor. The user stays on the latest version and can
  * highlight what changed since, or copy a selection out of the snapshot / insert it at the cursor.
  */
-export function VersionSnapshotViewer({ documentId, version, currentHtml, canTake, onInsert, onClose }: VersionSnapshotViewerProps): JSX.Element {
+export function VersionSnapshotViewer({ documentId, shareToken, version, currentHtml, findPages, canTake, onInsert, onClose }: VersionSnapshotViewerProps): JSX.Element {
   const [full, setFull] = useState<DocumentVersion | null>(version.content ? version : null)
   const [error, setError] = useState('')
   const [showChanges, setShowChanges] = useState(false)
+  // What changed from this version to the document now: only the changed paragraphs, by page.
+  const changes = useMemo(() => {
+    if (!showChanges || !full) return null
+    const diff = diffBlocks(full.content, currentHtml)
+    return { diff, pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)) }
+  }, [showChanges, full, currentHtml, findPages])
   const [selectionHtml, setSelectionHtml] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -60,8 +71,8 @@ export function VersionSnapshotViewer({ documentId, version, currentHtml, canTak
 
   useEffect(() => {
     if (full) return
-    api.documents.version(documentId, version.version_id).then(setFull).catch(() => setError('Could not load this version.'))
-  }, [documentId, version.version_id, full])
+    api.documents.version(documentId, version.version_id, shareToken).then(setFull).catch(() => setError('Could not load this version.'))
+  }, [documentId, version.version_id, full, shareToken])
 
   useEffect(() => {
     if (!editor || !full) return
@@ -107,14 +118,29 @@ export function VersionSnapshotViewer({ documentId, version, currentHtml, canTak
           <p className="m-0 truncate text-sm font-semibold">{version.version_number ? `Version ${version.version_number}` : 'Version'} · {stamp}</p>
           <p className="m-0 text-xs text-muted-foreground">Read only. You are still on the latest version; nothing here changes it unless you insert it.</p>
         </div>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-          <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} className="size-3.5" />
-          Highlight changes since
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs" title="Show only the pages that changed between this version and your document now">
+          <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} className="size-3.5" data-testid="snapshot-show-changes" />
+          Show only changes since
         </label>
-        <button type="button" onClick={() => { void copySelection() }} disabled={!selectionHtml || showChanges} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50" data-testid="snapshot-copy">
+        {/* Bring text back from this old version: select it below first. On Free the buttons are locked (Basic and Pro). */}
+        <button
+          type="button"
+          onClick={() => { void copySelection() }}
+          disabled={!selectionHtml || showChanges}
+          title={!canTake ? 'Basic and Pro: copy text out of an old version' : selectionHtml ? 'Copy the text you selected in this old version, to paste it anywhere' : 'Select text in the old version below first'}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50"
+          data-testid="snapshot-copy"
+        >
           {canTake ? <Copy className="size-3.5" /> : <Lock className="size-3.5" />} Copy selection
         </button>
-        <button type="button" onClick={insertSelection} disabled={!selectionHtml || showChanges} className="btn-primary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50" data-testid="snapshot-insert">
+        <button
+          type="button"
+          onClick={insertSelection}
+          disabled={!selectionHtml || showChanges}
+          title={!canTake ? 'Basic and Pro: put text from an old version back into your document' : selectionHtml ? 'Put the text you selected back into your current document, where your cursor is' : 'Select text in the old version below first'}
+          className="btn-primary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50"
+          data-testid="snapshot-insert"
+        >
           {canTake ? <CornerDownLeft className="size-3.5" /> : <Lock className="size-3.5" />} Insert at cursor
         </button>
         <button type="button" onClick={onClose} aria-label="Close" className="inline-flex size-8 items-center justify-center rounded-md hover:bg-secondary">
@@ -122,19 +148,28 @@ export function VersionSnapshotViewer({ documentId, version, currentHtml, canTak
         </button>
       </header>
       {notice && <p role="status" className="m-0 border-b border-border bg-secondary/60 px-4 py-1.5 text-xs">{notice}</p>}
+      {!showChanges && full && !notice && (
+        <p className="m-0 border-b border-border bg-secondary/40 px-4 py-1.5 text-xs text-muted-foreground" data-testid="snapshot-hint">
+          To bring something back, select it in the old version below, then <strong>Copy selection</strong> (to paste it anywhere) or <strong>Insert at cursor</strong> (it goes into your document where your cursor is).
+          {!canTake && ' Both are part of Basic and Pro; on Free you can read the old version.'}
+        </p>
+      )}
       <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="mx-auto w-full max-w-[816px] rounded-md border border-border bg-white p-[72px] text-black shadow-sm">
-          {error ? (
-            <p className="text-sm text-destructive">{error}</p>
-          ) : !full ? (
-            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-          ) : showChanges ? (
-            <div className="history-diff" dangerouslySetInnerHTML={{ __html: diffToHtml(full.content, currentHtml) }} />
+        {error ? (
+          <p className="text-center text-sm text-destructive">{error}</p>
+        ) : !full ? (
+          <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
+        ) : changes ? (
+          changes.diff.hunks.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground">No wording changed since this version: only formatting or layout, if anything.</p>
           ) : (
+            <ChangeList diff={changes.diff} pages={changes.pages} variant="page" />
+          )
+        ) : (
+          <div className="mx-auto w-full max-w-[816px] rounded-md border border-border bg-white p-[72px] text-black shadow-sm">
             <EditorContent editor={editor} className="snapshot-viewer-content" />
-          )}
-        </div>
-        {!showChanges && full && <p className="mx-auto mt-3 max-w-[816px] text-center text-xs text-muted-foreground">Select text in the old version to copy it or insert it at your cursor.</p>}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

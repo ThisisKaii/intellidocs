@@ -78,6 +78,10 @@ interface EditorSidePanelProps {
   loadCurrentHtml?: () => Promise<string>
   /** The open tab of a tabbed document, whose versions the history lists. */
   historyTabId?: string | null
+  /** The share link the document was opened through, for a collaborator's history requests. */
+  shareToken?: string | null
+  /** The page of the open document each text is on, to say where a history change is. */
+  findPages?: (texts: Array<string | null>) => Array<number | null>
   /** For a document split into tabs: which other tab a chat target is in. */
   locateInOtherTab?: (target: string) => string | null
   /** Note structuring, citation search and refinement wiring for the assistant. */
@@ -152,6 +156,8 @@ export default function EditorSidePanel({
   currentHtml,
   loadCurrentHtml,
   historyTabId,
+  shareToken,
+  findPages,
   locateInOtherTab,
   writingAssist,
   automations,
@@ -354,6 +360,8 @@ export default function EditorSidePanel({
               currentHtml={currentHtml}
               loadCurrentHtml={loadCurrentHtml}
               tabId={historyTabId}
+              shareToken={shareToken}
+              findPages={findPages}
               onRestored={(version) => onVersionRestored?.(version)}
               onInsertHtml={onInsertFromVersion}
             />

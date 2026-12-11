@@ -316,6 +316,28 @@ export default function Document(): JSX.Element {
   const liveEditorRef = useRef<Editor | null>(null)
   liveEditorRef.current = editor
 
+  /**
+   * The page each text is on in the open editor (null when no paragraph has it), so History can say
+   * which pages a change is on. Matched on the paragraph's start, as the History diff gives it.
+   */
+  const findChangePages = useCallback((texts: Array<string | null>): Array<number | null> => {
+    const live = liveEditorRef.current
+    if (!live || live.isDestroyed) return texts.map(() => null)
+    const key = (text: string): string => text.replace(/[\u00a0\s]+/g, ' ').trim().slice(0, 80)
+    const starts = new Map<string, number>()
+    live.state.doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true
+      const text = key(node.textContent)
+      if (text && !starts.has(text)) starts.set(text, pos + 1)
+      return false
+    })
+    const pageOf = pageFinder(live)
+    return texts.map((text) => {
+      const pos = text ? starts.get(key(text)) : undefined
+      return pos === undefined ? null : pageOf(pos)
+    })
+  }, [])
+
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savingRef = useRef<boolean>(false)
   /**
@@ -3602,7 +3624,7 @@ export default function Document(): JSX.Element {
   async function checkpointBeforeAssistant(description: string): Promise<void> {
     if (!id || readOnly) return
     await flushSave(false)
-    await api.documents.checkpoint(id, `Before the assistant: ${description.charAt(0).toUpperCase()}${description.slice(1)}`.slice(0, 200), isTabbed ? contentTabRef.current : null)
+    await api.documents.checkpoint(id, `Before the assistant: ${description.charAt(0).toUpperCase()}${description.slice(1)}`.slice(0, 200), isTabbed ? contentTabRef.current : null, shareToken)
   }
 
   /** Write the reference list from the cited sources; false when there are none. */
@@ -5266,6 +5288,8 @@ export default function Document(): JSX.Element {
           documentContent={chatContent}
           currentHtml={content}
           historyTabId={activeTabId}
+          shareToken={shareToken}
+          findPages={findChangePages}
           loadCurrentHtml={isTabbed && id && docTabs ? () => {
             const live = liveEditorRef.current
             return bodyForExport({ kind: 'whole' }, {

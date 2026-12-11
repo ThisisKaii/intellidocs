@@ -4,7 +4,8 @@ import { VersionSnapshotViewer } from './VersionSnapshotViewer'
 import { useAuth } from '@/hooks/useAuth'
 import { PLANS } from '@/lib/planFeatures'
 import { api, type DocumentVersion } from '@/services/api'
-import { diffToHtml } from '@/lib/htmlDiff'
+import { diffBlocks, type BlockDiff } from '@/lib/blockDiff'
+import { ChangeList } from './ChangeList'
 import { authorColor } from '@/lib/authorColors'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
 import { DOCUMENT_SAVED_EVENT, type DocumentSavedDetail } from '@/lib/documentSavedEvent'
@@ -23,6 +24,10 @@ interface HistoryPanelProps {
   onRestored: (version: DocumentVersion) => void
   /** Insert HTML taken from an old version at the cursor of the current document. */
   onInsertHtml?: (html: string) => void
+  /** The share link a collaborator opened the document through: the server checks it for history access. */
+  shareToken?: string | null
+  /** The page of the current document each text is on (null when it is not found), to say where a change is. */
+  findPages?: (texts: Array<string | null>) => Array<number | null>
 }
 
 /** The reason of a snapshot the user named (the server counts these against the plan). */
@@ -69,8 +74,14 @@ export function versionAuthors(version: DocumentVersion): Array<{ id: string; na
   return people
 }
 
-/** Unchanged words kept on each side of a change; longer unchanged stretches show as "…". */
-const DIFF_CONTEXT = 12
+/** A comparison shown under a version: the changes, or a note why there is nothing to compare. */
+interface Comparison {
+  diff: BlockDiff | null
+  /** The colour of the person who saved the version, for its own changes. */
+  color?: string
+  pages?: Array<number | null>
+  note?: string
+}
 
 /** What a comparison shows: the changes made in a version, or the version against the document now. */
 type DiffMode = 'version' | 'now'
@@ -99,6 +110,8 @@ export default function HistoryPanel({
   tabId,
   onRestored,
   onInsertHtml,
+  shareToken,
+  findPages,
 }: HistoryPanelProps): JSX.Element {
   const { user } = useAuth()
   const canTake = PLANS[user?.plan ?? 'free'].features.snapshotInsert
@@ -112,7 +125,7 @@ export default function HistoryPanel({
   const [error, setError] = useState<string | null>(null)
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [diffingId, setDiffingId] = useState<string | null>(null)
-  const [diffHtml, setDiffHtml] = useState<string | null>(null)
+  const [comparison, setComparison] = useState<Comparison | null>(null)
   const [diffMode, setDiffMode] = useState<DiffMode>('version')
   // A reload after a save refreshes the list in place, without the "Loading history…" flash.
   const quietReloadRef = useRef(false)
@@ -123,7 +136,7 @@ export default function HistoryPanel({
     if (!quietReloadRef.current) setLoading(true)
     quietReloadRef.current = false
     void api.documents
-      .versions(documentId, tabId)
+      .versions(documentId, tabId, shareToken)
       .then((list) => {
         if (!cancelled) setVersions(list)
       })
@@ -136,7 +149,7 @@ export default function HistoryPanel({
     return () => {
       cancelled = true
     }
-  }, [documentId, tabId, reloadKey])
+  }, [documentId, tabId, reloadKey, shareToken])
 
   // New versions appear without reopening the panel: reload shortly after each save of this
   // document (the server writes the version just after it answers the save).
@@ -165,7 +178,7 @@ export default function HistoryPanel({
     setSavingSnapshot(true)
     setError(null)
     try {
-      await api.documents.checkpoint(documentId, `${NAMED_PREFIX}${name.slice(0, 180)}`, tabId)
+      await api.documents.checkpoint(documentId, `${NAMED_PREFIX}${name.slice(0, 180)}`, tabId, shareToken)
       setNaming(false)
       setSnapshotName('')
       setReloadKey((key) => key + 1)
@@ -179,7 +192,7 @@ export default function HistoryPanel({
 
   /** The version with its text: the history list leaves each version's text out. */
   async function withBody(v: DocumentVersion): Promise<DocumentVersion> {
-    return v.content || !documentId ? v : api.documents.version(documentId, v.version_id)
+    return v.content || !documentId ? v : api.documents.version(documentId, v.version_id, shareToken)
   }
 
   async function handleRestore(v: DocumentVersion): Promise<void> {
@@ -187,7 +200,7 @@ export default function HistoryPanel({
     setRestoringId(v.version_id)
     try {
       const full = await withBody(v)
-      await api.documents.restoreVersion(documentId, v.version_id)
+      await api.documents.restoreVersion(documentId, v.version_id, shareToken)
       onRestored(full)
     } catch {
       setError('Restore failed. Try again.')
@@ -204,21 +217,29 @@ export default function HistoryPanel({
   async function showDiff(v: DocumentVersion, index: number, mode: DiffMode): Promise<void> {
     setDiffingId(v.version_id)
     setDiffMode(mode)
-    setDiffHtml(null)
+    setComparison(null)
+    const compare = (older: string, newer: string, color?: string): Comparison => {
+      const diff = diffBlocks(older, newer)
+      return { diff, color, pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)) }
+    }
     try {
       const body = (await withBody(v)).content
       if (mode === 'now') {
         // A tab's version is compared with that tab; a whole-document version with the whole document.
         const current = !v.tab_id && loadCurrentHtml ? await loadCurrentHtml() : currentHtml
-        setDiffHtml(diffToHtml(body, current, undefined, DIFF_CONTEXT))
+        setComparison(compare(body, current))
         return
       }
       // The version before this one of the same tab (or of the whole document). The oldest version
-      // has none: all of its text is what it added.
+      // in the list has none to compare with: say so, instead of showing all of its text as new.
       const previous = versions.slice(index + 1).find((other) => (other.tab_id ?? null) === (v.tab_id ?? null))
-      const before = previous ? (await withBody(previous)).content : ''
+      if (!previous) {
+        setComparison({ diff: null, note: 'This is the oldest version in your history, so there is no earlier version to compare it with. Use "Compared with now" to see what changed since.' })
+        return
+      }
+      const before = (await withBody(previous)).content
       const saver = versionAuthors(v)[0]
-      setDiffHtml(diffToHtml(before, body, saver ? authorColor(saver.id) : undefined, DIFF_CONTEXT))
+      setComparison(compare(before, body, saver ? authorColor(saver.id) : undefined))
     } catch {
       setError('Could not load the versions to compare.')
       setDiffingId(null)
@@ -228,7 +249,7 @@ export default function HistoryPanel({
   async function toggleDiff(v: DocumentVersion, index: number): Promise<void> {
     if (diffingId === v.version_id) {
       setDiffingId(null)
-      setDiffHtml(null)
+      setComparison(null)
       return
     }
     await showDiff(v, index, 'version')
@@ -251,7 +272,7 @@ export default function HistoryPanel({
       >
         <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
         <span>
-          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows what changed in that version, in the colour of the person who made it (additions highlighted, removals struck through), or the version compared with the current text. Restore rolls back both text and formatting.
+          Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows only the paragraphs that changed in that version, with the page they are on and a bar beside them in the colour of the person who made them (additions highlighted, removals struck through); “Compared with now” shows what changed since. Restore rolls back both text and formatting.
         </span>
       </div>
 
@@ -455,8 +476,8 @@ export default function HistoryPanel({
                 </button>
                 </div>
               </div>
-              {diffingId === v.version_id && diffHtml && (
-                <div className="history-diff" data-testid="version-diff">
+              {diffingId === v.version_id && comparison && (
+                <div data-testid="version-diff" style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
                   <div className="history-diff-head">
                     {diffMode === 'version' && versionAuthors(v)[0] ? (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
@@ -472,8 +493,13 @@ export default function HistoryPanel({
                       <button type="button" style={diffButtonStyle(diffMode === 'now')} onClick={() => void showDiff(v, idx, 'now')}>Compared with now</button>
                     </span>
                   </div>
-                  {/* Rendered from a sanitized token sequence produced by diffWords. */}
-                  <div dangerouslySetInnerHTML={{ __html: diffHtml }} />
+                  {comparison.note ? (
+                    <p className="change-summary">{comparison.note}</p>
+                  ) : comparison.diff && comparison.diff.hunks.length === 0 ? (
+                    <p className="change-summary">No wording changed{diffMode === 'version' ? ' in this version' : ' since this version'}: only formatting or layout, if anything.</p>
+                  ) : comparison.diff ? (
+                    <ChangeList diff={comparison.diff} color={comparison.color} pages={comparison.pages} variant="panel" />
+                  ) : null}
                 </div>
               )}
             </div>
@@ -483,8 +509,10 @@ export default function HistoryPanel({
       {viewing && documentId && (
         <VersionSnapshotViewer
           documentId={documentId}
+          shareToken={shareToken}
           version={viewing}
           currentHtml={currentHtml}
+          findPages={findPages}
           canTake={canTake}
           onInsert={(html) => onInsertHtml?.(html)}
           onClose={() => setViewing(null)}

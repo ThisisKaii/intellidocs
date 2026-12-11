@@ -18,7 +18,11 @@ import { cancelImportJob as cancelJob, getImportJob, listUserImportJobs, settleS
 /** A document id as the client sends it with an upload. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Return the version history for a document (owner only, newest first). */
+/** The share link a collaborator opened the document through (`?shareToken=`), if any. */
+function shareTokenOf(req: Request): string | undefined {
+  return typeof req.query.shareToken === 'string' ? req.query.shareToken : undefined
+}
+
 /** One version with its body (the history list leaves bodies out). */
 export async function getDocumentVersion(req: Request, res: Response): Promise<void> {
   try {
@@ -32,13 +36,14 @@ export async function getDocumentVersion(req: Request, res: Response): Promise<v
       res.status(400).json({ error: 'Document and version IDs are required' })
       return
     }
-    res.json(await documentModel.getDocumentVersion(id, userId, versionId, req.user?.email))
+    res.json(await documentModel.getDocumentVersion(id, userId, versionId, req.user?.email, shareTokenOf(req)))
   } catch (error) {
     const status = (error as Error & { status?: number }).status
     res.status(status ?? 500).json({ error: (error as Error).message })
   }
 }
 
+/** The version history of a document (owner and editors, newest first). */
 export async function getDocumentVersions(req: Request, res: Response): Promise<void> {
   try {
     const userId = req.user?.id
@@ -56,7 +61,7 @@ export async function getDocumentVersions(req: Request, res: Response): Promise<
     // Free and Basic keep 30 and 90 days of history; Pro keeps all of it.
     const { limits } = await getPlanContext(userId)
     const since = limits.historyDays === null ? undefined : new Date(Date.now() - limits.historyDays * 24 * 60 * 60 * 1000).toISOString()
-    const versions = await documentModel.getDocumentVersions(id, userId, tab, since, req.user?.email)
+    const versions = await documentModel.getDocumentVersions(id, userId, tab, since, req.user?.email, shareTokenOf(req))
     res.json(versions)
   } catch (error) {
     const status = (error as Error & { status?: number }).status
@@ -78,7 +83,7 @@ export async function createDocumentCheckpoint(req: Request, res: Response): Pro
     }
     const { reason, tabId } = req.body as { reason: string; tabId?: string }
     if (reason.startsWith(NAMED_SNAPSHOT_PREFIX)) await assertCanNameSnapshot(userId, id)
-    const doc = await documentModel.checkpointDocumentVersion(id, userId, reason)
+    const doc = await documentModel.checkpointDocumentVersion(id, userId, reason, shareTokenOf(req))
     if (hasTabBreaks(doc.content) && tabId) await documentTabModel.checkpointTab(doc, tabId, reason, userId)
     res.status(201).json({ ok: true })
   } catch (error) {
@@ -88,7 +93,7 @@ export async function createDocumentCheckpoint(req: Request, res: Response): Pro
   }
 }
 
-/** Restore a specific version snapshot onto the document (owner only). */
+/** Restore a specific version snapshot onto the document (owner and editors). */
 export async function restoreDocumentVersion(req: Request, res: Response): Promise<void> {
   try {
     const userId = req.user?.id
@@ -101,7 +106,7 @@ export async function restoreDocumentVersion(req: Request, res: Response): Promi
       res.status(400).json({ error: 'Document ID and version ID are required' })
       return
     }
-    const restored = await documentModel.restoreDocumentVersion(id, versionId, userId)
+    const restored = await documentModel.restoreDocumentVersion(id, versionId, userId, shareTokenOf(req))
     res.json(restored)
   } catch (error) {
     const status = (error as Error & { status?: number }).status

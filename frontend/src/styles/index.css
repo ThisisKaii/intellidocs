@@ -1085,6 +1085,130 @@ html {
   color: var(--muted-foreground);
 }
 
+/* Changes only (ChangeList): the changed paragraphs, a change bar beside them, where they are. */
+.change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  color: var(--foreground);
+  user-select: text;
+}
+.change-list-panel {
+  font-size: 0.75rem;
+  line-height: 1.55;
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+}
+.change-summary {
+  margin: 0;
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+}
+.change-where {
+  margin: 0 0 0.125rem;
+  font-size: 0.65625rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.change-hunk {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.change-context {
+  color: var(--muted-foreground);
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.change-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-left: 3px solid var(--author);
+  padding-left: 0.5rem;
+}
+.change-list .diff-add {
+  text-decoration: none;
+  color: inherit;
+  background-color: color-mix(in srgb, var(--author) 18%, transparent);
+  box-shadow: inset 0 -2px 0 var(--author);
+  border-radius: 2px;
+}
+.change-list .diff-del {
+  color: var(--author);
+  text-decoration: line-through;
+  text-decoration-color: var(--author);
+}
+.change-more {
+  margin: 0;
+  font-style: italic;
+  color: var(--muted-foreground);
+}
+/* The viewer: each changed page on its own sheet, the change bar in the page margin. */
+.change-list-page {
+  gap: 1.5rem;
+}
+.change-list-page .change-summary {
+  text-align: center;
+  font-size: 0.75rem;
+}
+.change-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 816px;
+  margin: 0 auto;
+  padding: 52px 72px 44px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background-color: #fff;
+  color: #111;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.change-sheet-label {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  margin: 0;
+  font: 600 0.75rem system-ui, sans-serif;
+  color: #6b7280;
+}
+.change-sheet .change-where {
+  font-family: system-ui, sans-serif;
+  color: #6b7280;
+}
+.change-sheet .change-context {
+  color: #6b7280;
+}
+.change-sheet .change-bar {
+  position: relative;
+  border-left: none;
+  padding-left: 0;
+}
+.change-sheet .change-bar::before {
+  content: '';
+  position: absolute;
+  left: -36px;
+  top: 0.2em;
+  bottom: 0.2em;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--author);
+}
+.change-sheet > div + div {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px dashed #e5e7eb;
+}
+
 /* Slash command menu (plan point 24). */
 .slash-command-menu {
   background-color: var(--popover);
