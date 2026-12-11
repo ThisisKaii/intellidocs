@@ -56,7 +56,7 @@ export async function namesFor(userIds: string[]): Promise<Map<string, string>> 
       const { data } = await supabase.auth.admin.getUserById(userId)
       const user = data?.user
       const meta = (user?.user_metadata ?? {}) as { display_name?: string; full_name?: string; name?: string }
-      names.set(userId, meta.display_name ?? meta.full_name ?? meta.name ?? user?.email ?? 'Someone')
+      names.set(userId, meta.full_name ?? meta.name ?? meta.display_name ?? user?.email ?? 'Someone')
     }),
   )
   return names

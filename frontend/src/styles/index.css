@@ -2192,3 +2192,99 @@ aside input[type='checkbox']:focus-visible,
     background: transparent !important;
   }
 }
+
+/* ── Version viewer: what a version changed, on the page itself ──────────────────────────────── */
+.snapshot-sheet {
+  /* The name labels sit just outside the page's right edge, measured from here. */
+  position: relative;
+  box-sizing: border-box;
+}
+.snapshot-viewer-content .ProseMirror {
+  outline: none;
+}
+.snapshot-viewer-content .snap-word-add {
+  background-color: color-mix(in srgb, var(--author) 22%, transparent);
+  box-shadow: inset 0 -2px 0 var(--author);
+  border-radius: 2px;
+}
+.snapshot-viewer-content .snap-word-del {
+  color: var(--author);
+  text-decoration: line-through;
+  text-decoration-color: var(--author);
+  opacity: 0.85;
+}
+.snapshot-viewer-content .snap-format {
+  text-decoration: underline dotted var(--author);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+/* Who made the change, beside it outside the page: not positioned vertically, so it stays level with its paragraph. */
+.snapshot-viewer-content .snap-change::before {
+  content: attr(data-author);
+  position: absolute;
+  left: calc(100% + 10px);
+  max-width: 220px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--author);
+  color: #fff;
+  font: 600 10px/1.5 ui-sans-serif, system-ui, sans-serif;
+  text-indent: 0;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A removed paragraph: no height (the page breaks stay where they were), a dashed line where it was,
+   and its text in a note just outside the page's right edge. */
+.snapshot-viewer-content .snap-block-del {
+  height: 0;
+  margin: 0;
+  border-top: 2px dashed var(--author);
+  margin-bottom: -2px;
+}
+.snapshot-viewer-content .snap-del-note {
+  position: absolute;
+  left: calc(100% + 10px);
+  width: 220px;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-left: 3px solid var(--author);
+  border-radius: 4px;
+  background: var(--card, #fff);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  font: 11px/1.4 ui-sans-serif, system-ui, sans-serif;
+  text-indent: 0;
+  text-align: left;
+  z-index: 1;
+}
+.snapshot-viewer-content .snap-del-who {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--author);
+  font-weight: 600;
+}
+.snapshot-viewer-content .snap-del-note del {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #444;
+  text-decoration-color: var(--author);
+}
+.snapshot-laid-out {
+  /* Kept laid out at full width (the page copies are taken from it) but not shown. */
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  overflow: hidden;
+}
+.snapshot-page-window {
+  /* Cut to the page top and bottom; the names beside the changes still show past its right edge. */
+  display: flow-root;
+  overflow-x: visible;
+  overflow-y: clip;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}

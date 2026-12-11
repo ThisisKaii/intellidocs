@@ -656,8 +656,6 @@ export default function HistoryPanel({
           documentId={documentId}
           shareToken={shareToken}
           version={viewing}
-          currentHtml={currentHtml}
-          findPages={findPages}
           canTake={canTake}
           onInsert={(html) => onInsertHtml?.(html)}
           onClose={() => setViewing(null)}

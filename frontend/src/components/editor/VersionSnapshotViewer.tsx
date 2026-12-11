@@ -2,13 +2,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ChevronRight, Copy, CornerDownLeft, Lock, Loader2, RotateCcw, X } from 'lucide-react'
-import { DOMSerializer } from '@tiptap/pm/model'
+import { DOMParser as PMDOMParser, DOMSerializer, type Node as PMNode, type Schema } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Editor } from '@tiptap/core'
 import { api, type DocumentVersion } from '@/services/api'
-import { diffBlocks } from '@/lib/blockDiff'
-import { ChangeList } from './ChangeList'
 import { authorColor } from '@/lib/authorColors'
+import { compareVersions, markPosition, type VersionChanges } from '@/lib/snapshotChanges'
 import { groupVersionSessions, sessionLabel } from '@/lib/versionSessions'
+import { PaginationPlus } from 'tiptap-pagination-plus'
 import { editorExtensions } from './TiptapEditor'
+import { PAGE_SIZES, inToPx } from './HeaderFooterPlugin'
 
 /** Extensions that react to typing or run checks; a read-only snapshot needs none of them (as on the originality page). */
 const INTERACTIVE_EXTENSIONS = new Set([
@@ -20,16 +24,46 @@ const INTERACTIVE_EXTENSIONS = new Set([
   'academicMarkdownTriggers',
 ])
 const SNAPSHOT_EXTENSIONS = editorExtensions.filter((extension) => !INTERACTIVE_EXTENSIONS.has(extension.name))
+/** The gap between pages, as in the editor (PagedEditor). */
+const PAGE_GAP = 40
+
+interface PageSetup {
+  width: number
+  height: number
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
+/** The version's page size and margins in px, as the editor lays its pages out. */
+function pageSetup(version: DocumentVersion | null): PageSetup {
+  const size = PAGE_SIZES[version?.page_size ?? 'letter'] ?? PAGE_SIZES.letter
+  const landscape = version?.orientation === 'landscape'
+  const margins = version?.margins ?? { top: 1, bottom: 1, left: 1, right: 1 }
+  return {
+    width: landscape ? size.height : size.width,
+    height: landscape ? size.width : size.height,
+    top: inToPx(margins.top),
+    bottom: inToPx(margins.bottom),
+    left: inToPx(margins.left),
+    right: inToPx(margins.right),
+  }
+}
+
+/** One changed page shown on its own: a copy of that page of the laid-out snapshot. */
+interface PageCopy {
+  page: number
+  top: number
+  height: number
+  node: HTMLElement
+}
 
 interface VersionSnapshotViewerProps {
   documentId: string
   /** The share link a collaborator opened the document through. */
   shareToken?: string | null
   version: DocumentVersion
-  /** The document as it is now, for "Show only changes". */
-  currentHtml: string
-  /** The page of the current document each text is on (null when not found). */
-  findPages?: (texts: Array<string | null>) => Array<number | null>
   /** Free plan: the snapshot can be read but not copied or inserted. */
   canTake: boolean
   /** Insert HTML at the cursor of the current document. */
@@ -42,6 +76,10 @@ interface VersionSnapshotViewerProps {
   /** Restore the document to the version shown. */
   onRestore?: (version: DocumentVersion) => void
   restoring?: boolean
+}
+
+function versionName(version: DocumentVersion): string {
+  return version.version_number ? `Version ${version.version_number}` : 'the version before'
 }
 
 function shortTime(iso: string): string {
@@ -117,25 +155,193 @@ function VersionNavigator({ versions, current, onSelect }: { versions: DocumentV
   )
 }
 
+const changesKey = new PluginKey<DecorationSet>('snapshotChanges')
+
+/** Holds the change marks drawn on the snapshot; a transaction with this key's meta replaces them. */
+function changesPlugin(): Plugin<DecorationSet> {
+  return new Plugin<DecorationSet>({
+    key: changesKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply: (tr, set) => (tr.getMeta(changesKey) as DecorationSet | undefined) ?? set.map(tr.mapping, tr.doc),
+    },
+    props: { decorations: (state) => changesKey.getState(state) },
+  })
+}
+
+/** An older version as editor content: its saved editor JSON, else its HTML. */
+function versionDoc(schema: Schema, version: DocumentVersion): PMNode {
+  if (version.content_json) {
+    try {
+      return schema.nodeFromJSON(version.content_json)
+    } catch {
+      // Saved by an older editor with nodes this one no longer has: read the HTML instead.
+    }
+  }
+  const holder = document.createElement('div')
+  holder.innerHTML = version.content ?? ''
+  return PMDOMParser.fromSchema(schema).parse(holder)
+}
+
+/** How many earlier versions are searched for one that differs. */
+const MAX_LOOKBACK = 12
+
+interface Comparison {
+  /** The version compared with; null when every earlier one searched has the same text. */
+  base: DocumentVersion | null
+  /** The versions between it and this one, the same as this one. */
+  same: DocumentVersion[]
+  changes: VersionChanges
+}
+
+interface Who {
+  label: string
+  color: string
+}
+
+/** Who made a version's changes: every contributor by full name, else the one who saved it. */
+function whoChanged(version: DocumentVersion, same: DocumentVersion[] = []): Who | null {
+  const byId = new Map<string, string>()
+  for (const v of [version, ...same]) {
+    const people = v.contributor_names?.length
+      ? v.contributor_names
+      : v.edited_by && v.edited_by_name ? [{ id: v.edited_by, name: v.edited_by_name }] : []
+    for (const person of people) if (!byId.has(person.id)) byId.set(person.id, person.name)
+  }
+  const people = Array.from(byId, ([id, name]) => ({ id, name }))
+  if (people.length === 0) return null
+  return { label: people.map((person) => person.name).join(', '), color: authorColor(people[0].id) }
+}
+
+/** The highlights, struck-out removals and name labels for a version's changes. */
+function changeDecorations(doc: PMNode, changes: VersionChanges, who: Who | null): DecorationSet {
+  const name = who?.label ?? 'Unknown editor'
+  const style = `--author: ${who?.color ?? '#1a73e8'}`
+  const decorations: Decoration[] = []
+  changes.marks.forEach((mark, index) => {
+    if (mark.kind === 'word-add') decorations.push(Decoration.inline(mark.from, mark.to, { class: 'snap-word-add', style }))
+    else if (mark.kind === 'word-del') {
+      decorations.push(Decoration.widget(mark.at, () => {
+        const del = document.createElement('del')
+        del.className = 'snap-word-del'
+        del.setAttribute('style', style)
+        del.textContent = mark.text
+        return del
+      }, { side: -1, key: `del-${index}` }))
+    } else if (mark.kind === 'block-del') {
+      // A removed paragraph takes no room on the page (the pages break as they did in this version): a
+      // line where it was, and its text in a note beside the page.
+      decorations.push(Decoration.widget(mark.at, () => {
+        const marker = document.createElement('div')
+        marker.className = 'snap-block-del'
+        marker.setAttribute('style', style)
+        marker.contentEditable = 'false'
+        const note = document.createElement('div')
+        note.className = 'snap-del-note'
+        const who = document.createElement('span')
+        who.className = 'snap-del-who'
+        who.textContent = `${name} · removed`
+        const text = document.createElement('del')
+        text.textContent = mark.text
+        note.append(who, text)
+        marker.append(note)
+        return marker
+      }, { side: mark.after ? 1 : -1, key: `bdel-${index}` }))
+    } else {
+      const kind = mark.kind === 'block-add' ? 'added' : mark.kind === 'block-format' ? 'formatting' : 'edited'
+      decorations.push(Decoration.node(mark.pos, mark.end, { class: 'snap-change', style, 'data-author': `${name} · ${kind}` }))
+      // The text itself is marked, not the paragraph's box (a paragraph running onto the next page spans the gap).
+      if (kind !== 'edited' && mark.end - mark.pos > 2) {
+        decorations.push(Decoration.inline(mark.pos + 1, mark.end - 1, { class: kind === 'added' ? 'snap-word-add' : 'snap-format', style }))
+      }
+    }
+  })
+  return DecorationSet.create(doc, decorations)
+}
+
+/**
+ * The pages the changes are on, as the editor paginates them (the page header zones mark where each
+ * page starts, as pageFinder reads them), and a copy of each of those pages to show on its own.
+ */
+async function changedPages(editor: Editor, changes: VersionChanges): Promise<PageCopy[]> {
+  const root = editor.view.dom as HTMLElement
+  await Promise.all(Array.from(root.querySelectorAll('img')).map((image) => (image.complete ? null : image.decode().catch(() => null))))
+  const origin = root.getBoundingClientRect().top
+  const zones = (selector: string): DOMRect[] =>
+    Array.from(root.querySelectorAll<HTMLElement>(selector)).map((zone) => zone.getBoundingClientRect()).filter((rect) => rect.height > 0 && rect.top >= origin - 1).sort((a, b) => a.top - b.top)
+  const headers = zones('.rm-page-header')
+  const footers = zones('.rm-page-footer')
+  const pageOf = (y: number): number => Math.max(0, headers.filter((rect) => rect.top <= y + 1).length - 1)
+  const pages = new Set<number>()
+  const size = editor.state.doc.content.size
+  for (const mark of changes.marks) {
+    try {
+      pages.add(pageOf(editor.view.coordsAtPos(Math.min(markPosition(mark), size)).top))
+    } catch {
+      // A position with no place on screen: its page cannot be told.
+    }
+  }
+  return Array.from(pages).sort((x, y) => x - y).map((page) => {
+    const top = (headers[page]?.top ?? origin) - origin
+    const bottom = (footers[page] ? footers[page].bottom : (headers[page + 1]?.top ?? root.getBoundingClientRect().bottom) - PAGE_GAP) - origin
+    const node = root.cloneNode(true) as HTMLElement
+    node.removeAttribute('contenteditable')
+    node.setAttribute('aria-hidden', 'true')
+    return { page, top, height: Math.max(0, bottom - top), node }
+  })
+}
+
 /**
  * An older version, read only, over the editor. The user stays on the latest version and can
  * highlight what changed since, or copy a selection out of the snapshot / insert it at the cursor.
  */
-export function VersionSnapshotViewer({ documentId, shareToken, version, currentHtml, findPages, canTake, onInsert, onClose, versions, onSelect, onRestore, restoring }: VersionSnapshotViewerProps): JSX.Element {
+export function VersionSnapshotViewer({ documentId, shareToken, version, canTake, onInsert, onClose, versions, onSelect, onRestore, restoring }: VersionSnapshotViewerProps): JSX.Element {
   const [full, setFull] = useState<DocumentVersion | null>(version.content ? version : null)
   const [error, setError] = useState('')
   const [showChanges, setShowChanges] = useState(false)
-  // What changed from this version to the document now: only the changed paragraphs, by page.
-  const changes = useMemo(() => {
-    if (!showChanges || !full) return null
-    const diff = diffBlocks(full.content, currentHtml)
-    return { diff, pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)) }
-  }, [showChanges, full, currentHtml, findPages])
+  // The earlier versions of this tab, newest first, to find the one this version changed.
+  const earlier = useMemo(() => {
+    const list = (versions ?? []).filter((v) => (v.tab_id ?? null) === (version.tab_id ?? null))
+    const index = list.findIndex((v) => v.version_id === version.version_id)
+    return index >= 0 ? list.slice(index + 1, index + 1 + MAX_LOOKBACK) : []
+  }, [versions, version.version_id, version.tab_id])
+  const earlierKey = earlier.map((v) => v.version_id).join(',')
+  // What this version changed: compared with the latest earlier version whose text or formatting
+  // differs (a version saved right after another, such as a named one after an autosave, is the same).
+  const [comparison, setComparison] = useState<Comparison | null>(null)
+  const changes = comparison?.changes ?? null
+  const [pageCopies, setPageCopies] = useState<PageCopy[] | null>(null)
+  const setup = useMemo(() => pageSetup(full), [full])
+  // Who made the changes: the people on this version and on the ones in between that were the same.
+  const who = useMemo(() => whoChanged(version, comparison?.same ?? []), [version, comparison])
   const [selectionHtml, setSelectionHtml] = useState('')
   const [notice, setNotice] = useState('')
 
   const editor = useEditor({
-    extensions: SNAPSHOT_EXTENSIONS,
+    // Laid out in pages as in the editor, so a change's page is the page it is on there.
+    extensions: [
+      ...SNAPSHOT_EXTENSIONS,
+      PaginationPlus.configure({
+        enabled: true,
+        pageWidth: setup.width,
+        pageHeight: setup.height,
+        marginTop: setup.top,
+        marginBottom: setup.bottom,
+        marginLeft: setup.left,
+        marginRight: setup.right,
+        pageGap: PAGE_GAP,
+        contentMarginTop: 0,
+        contentMarginBottom: 0,
+        pageBreakBackground: 'var(--canvas-bg)',
+        pageGapBorderColor: 'transparent',
+        pageGapBorderSize: 0,
+        headerLeft: '',
+        headerRight: '',
+        footerLeft: '',
+        footerRight: '{page}',
+      }),
+    ],
+    onCreate: ({ editor: created }) => { created.registerPlugin(changesPlugin()) },
     content: '',
     editable: false,
     onSelectionUpdate: ({ editor: view }) => {
@@ -149,7 +355,7 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
       holder.appendChild(DOMSerializer.fromSchema(view.schema).serializeFragment(fragment))
       setSelectionHtml(holder.innerHTML)
     },
-  })
+  }, [setup.width, setup.height, setup.top, setup.bottom, setup.left, setup.right])
 
   // Load the version shown; picking another one in the navigator loads that one in its place.
   useEffect(() => {
@@ -173,7 +379,55 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
   useEffect(() => {
     if (!editor || !full) return
     editor.commands.setContent(full.content_json ?? full.content, { emitUpdate: false })
-  }, [editor, full])
+    setComparison(null)
+    setPageCopies(null)
+    let cancelled = false
+    const newer = editor.state.doc
+    void (async () => {
+      const same: DocumentVersion[] = []
+      for (const candidate of earlier) {
+        let loaded: DocumentVersion
+        try {
+          loaded = candidate.content ? candidate : await api.documents.version(documentId, candidate.version_id, shareToken)
+        } catch {
+          break
+        }
+        if (cancelled || editor.isDestroyed) return
+        const found = compareVersions(versionDoc(editor.schema, loaded), newer)
+        if (found.marks.length > 0) {
+          setComparison({ base: candidate, same, changes: found })
+          return
+        }
+        same.push(candidate)
+      }
+      if (!cancelled) setComparison({ base: null, same, changes: { marks: [], added: 0, removed: 0, edited: 0, formatted: 0 } })
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `earlier` is followed by its key
+  }, [editor, full, earlierKey, documentId, shareToken])
+
+  // Draw the changes on the page; with "Show only changed pages", hide the pages without any.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    const draw = (set: DecorationSet): void => { editor.view.dispatch(editor.state.tr.setMeta(changesKey, set).setMeta('addToHistory', false)) }
+    if (!changes) {
+      draw(DecorationSet.empty)
+      return
+    }
+    draw(changeDecorations(editor.state.doc, changes, who))
+    if (!showChanges || changes.marks.length === 0) {
+      setPageCopies(null)
+      return
+    }
+    // Wait for the pages to be laid out (pagination runs after the content is set), then copy them.
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void changedPages(editor, changes).then((copies) => {
+        if (!cancelled && !editor.isDestroyed) setPageCopies(copies)
+      })
+    }, 300)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [editor, changes, showChanges, who])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose() }
@@ -214,15 +468,15 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
           <p className="m-0 truncate text-sm font-semibold">{version.version_number ? `Version ${version.version_number}` : 'Version'} · {stamp}</p>
           <p className="m-0 text-xs text-muted-foreground">Read only. You are still on the latest version; nothing here changes it unless you insert it.</p>
         </div>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs" title="Show only the pages that changed between this version and your document now">
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs" title="Show only the pages this version changed, in full, with the changes highlighted">
           <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} className="size-3.5" data-testid="snapshot-show-changes" />
-          Show only changes since
+          Show only changed pages
         </label>
         {/* Bring text back from this old version: select it below first. On Free the buttons are locked (Basic and Pro). */}
         <button
           type="button"
           onClick={() => { void copySelection() }}
-          disabled={!selectionHtml || showChanges}
+          disabled={!selectionHtml || Boolean(showChanges && pageCopies)}
           title={!canTake ? 'Basic and Pro: copy text out of an old version' : selectionHtml ? 'Copy the text you selected in this old version, to paste it anywhere' : 'Select text in the old version below first'}
           className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50"
           data-testid="snapshot-copy"
@@ -232,7 +486,7 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
         <button
           type="button"
           onClick={insertSelection}
-          disabled={!selectionHtml || showChanges}
+          disabled={!selectionHtml || Boolean(showChanges && pageCopies)}
           title={!canTake ? 'Basic and Pro: put text from an old version back into your document' : selectionHtml ? 'Put the text you selected back into your current document, where your cursor is' : 'Select text in the old version below first'}
           className="btn-primary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs disabled:opacity-50"
           data-testid="snapshot-insert"
@@ -256,6 +510,37 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
         </button>
       </header>
       {notice && <p role="status" className="m-0 border-b border-border bg-secondary/60 px-4 py-1.5 text-xs">{notice}</p>}
+      {full && (
+        <div className="m-0 flex flex-wrap items-center gap-x-2 border-b border-border bg-card px-4 py-1.5 text-xs" data-testid="snapshot-change-summary">
+          {earlier.length === 0 ? (
+            <span className="text-muted-foreground">The first saved version: there is no earlier one to compare it with.</span>
+          ) : !comparison || !changes ? (
+            <span className="text-muted-foreground">Finding what this version changed…</span>
+          ) : !comparison.base ? (
+            <span className="text-muted-foreground">The same text and formatting as the {comparison.same.length === 1 ? 'version' : `${comparison.same.length} versions`} before it: nothing changed.</span>
+          ) : (
+            <>
+              <span>
+                {comparison.same.length > 0 && `The same as ${versionName(comparison.same[0])}. `}
+                Changed since {versionName(comparison.base)} by{' '}
+                <strong className="inline-flex items-center gap-1">
+                  <span aria-hidden="true" className="inline-block size-2 rounded-full" style={{ backgroundColor: who?.color ?? '#1a73e8' }} />
+                  {who?.label ?? 'an unknown editor'}
+                </strong>
+                :{' '}
+                {[
+                  changes.edited ? `${changes.edited} edited` : null,
+                  changes.added ? `${changes.added} added` : null,
+                  changes.removed ? `${changes.removed} removed` : null,
+                  changes.formatted ? `${changes.formatted} reformatted` : null,
+                ].filter(Boolean).join(', ')}
+                {pageCopies && pageCopies.length > 0 && ` · page${pageCopies.length === 1 ? '' : 's'} ${pageCopies.map((copy) => copy.page + 1).join(', ')}`}
+              </span>
+              <span className="text-muted-foreground">Added words are highlighted; removed words are struck through.</span>
+            </>
+          )}
+        </div>
+      )}
       {!showChanges && full && !notice && (
         <p className="m-0 border-b border-border bg-secondary/40 px-4 py-1.5 text-xs text-muted-foreground" data-testid="snapshot-hint">
           To bring something back, select it in the old version below, then <strong>Copy selection</strong> (to paste it anywhere) or <strong>Insert at cursor</strong> (it goes into your document where your cursor is).
@@ -268,16 +553,31 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, current
           <p className="text-center text-sm text-destructive">{error}</p>
         ) : !full ? (
           <Loader2 className="mx-auto size-5 animate-spin text-muted-foreground" />
-        ) : changes ? (
-          changes.diff.hunks.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground">No wording changed since this version: only formatting or layout, if anything.</p>
-          ) : (
-            <ChangeList diff={changes.diff} pages={changes.pages} variant="page" />
-          )
         ) : (
-          <div className="mx-auto w-full max-w-[816px] rounded-md border border-border bg-white p-[72px] text-black shadow-sm">
-            <EditorContent editor={editor} className="snapshot-viewer-content" />
-          </div>
+          <>
+            {/* The whole version, in pages. With only the changed pages shown it stays laid out (hidden), as their source. */}
+            <div className={showChanges && pageCopies ? 'snapshot-laid-out' : 'mx-auto'} style={{ width: setup.width, maxWidth: '100%' }}>
+              <EditorContent editor={editor} className="snapshot-viewer-content snapshot-sheet text-black" />
+            </div>
+            {showChanges && pageCopies && (
+              <div className="flex flex-col items-center gap-6" data-testid="snapshot-changed-pages">
+                {pageCopies.map((copy) => (
+                  <section key={copy.page} aria-label={`Page ${copy.page + 1}`} style={{ width: setup.width, maxWidth: '100%', flexShrink: 0 }}>
+                    <p className="m-0 mb-1.5 text-xs font-semibold text-muted-foreground">Page {copy.page + 1}</p>
+                    <div className="snapshot-page-window" style={{ height: copy.height }}>
+                      <div
+                        className="snapshot-viewer-content snapshot-sheet text-black"
+                        style={{ transform: `translateY(${-copy.top}px)` }}
+                        ref={(holder) => {
+                          if (holder && holder.firstChild !== copy.node) holder.replaceChildren(copy.node)
+                        }}
+                      />
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
       {versions && versions.length > 1 && onSelect && <VersionNavigator versions={versions} current={version.version_id} onSelect={onSelect} />}
