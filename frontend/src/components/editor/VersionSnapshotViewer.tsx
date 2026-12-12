@@ -377,7 +377,9 @@ export function VersionSnapshotViewer({ documentId, shareToken, version, canTake
   }, [documentId, version.version_id, shareToken])
 
   useEffect(() => {
-    if (!editor || !full) return
+    // A version with its own page size or margins rebuilds the editor: the old one is destroyed first, and
+    // the effect runs again with the new one.
+    if (!editor || editor.isDestroyed || !full) return
     editor.commands.setContent(full.content_json ?? full.content, { emitUpdate: false })
     setComparison(null)
     setPageCopies(null)
