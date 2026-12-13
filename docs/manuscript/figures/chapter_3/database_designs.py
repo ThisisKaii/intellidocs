@@ -3,10 +3,9 @@
 usage: ml/venv/Scripts/python docs/manuscript/figures/chapter_3/database_designs.py [--scale 4]
 
 Writes:
-- db_supabase_accounts, db_supabase_documents, db_supabase_classes, db_supabase_learning: the 29 tables of the
-  Supabase public schema (the tester-only `reviews` table is left out) as table boxes with every column, its
-  key and its type, read from the migrations (schema_from_migrations.py), in four areas. Each figure draws the
-  relationships inside its area; a table from another area appears as a small stub with its key.
+- db_supabase: the tables of the Supabase public schema (the tester-only `reviews` table and the hidden professor
+  tables are left out) as table boxes with every column, its key and its type, read from the migrations
+  (schema_from_migrations.py), on one diagram with every relationship drawn.
 - db_redis: the Redis key design, from server/src/models and utils (key pattern, data type, contents, expiry).
 - db_duckdb: the two DuckDB tables (ml/aggregator.py, ml/feature_extractor.py) and how they are filled.
 """
@@ -121,93 +120,118 @@ def note(c: Canvas, x: float, y: float, lines: list[str]) -> None:
         c.text(x, y + i * 17, row, 12.5, italic=True, anchor="start")
 
 
-# ── Supabase, area by area ──────────────────────────────────────────────────
+# ── Supabase, all tables on one diagram ─────────────────────────────────────
+# Four columns, shaped to fill a portrait page: account tables | learning tables | users, documents, folders and
+# presets | document tables. Every foreign key is drawn. The many links to users and to documents run along shared
+# lines (buses) that join users or documents; N marks the referencing table, 1 the referenced one.
 
-def supabase_accounts() -> tuple[Canvas, float, float]:
+COL_W, GAP = 262, 92
+STREET = 16          # the line above all tables that carries the links to users
+
+
+def col_x(k: int) -> float:
+    return 40 + k * (COL_W + GAP)
+
+
+def stack(c: Canvas, k: int, tables: list[str], y: float, space: float = 30) -> dict[str, Box]:
+    boxes = {}
+    for t in tables:
+        boxes[t] = table_box(c, t, col_x(k), y, COL_W)
+        y += boxes[t].h + space
+    return boxes
+
+
+def mark(c: Canvas, x: float, y: float, label: str, sign: int) -> None:
+    c.text(x + sign * 9, y - 8, label, 12, "bold")
+
+
+def has(box: Box, column: str) -> bool:
+    return any(r[0] == column for r in box.rows)
+
+
+def supabase_all() -> tuple[Canvas, float, float]:
     c = Canvas()
-    users = table_box(c, "users", 420, 40)
-    roles = table_box(c, "roles", 40, 40)
-    profiles = table_box(c, "user_profiles", 40, 170)
-    tokens = table_box(c, "google_tokens", 800, 40)
-    notes = table_box(c, "notifications", 800, 230)
-    personal = table_box(c, "personalization_settings", 420, 260)
-    reports = table_box(c, "reports", 420, 420)
-    link(c, profiles, "role_id", roles, "role_id")
-    link(c, profiles, "user_id", users, "id", via=380)
-    link(c, profiles, "decided_by", users, "id", via=395)
-    link(c, tokens, "user_id", users, "id")
-    link(c, notes, "user_id", users, "id", via=760)
-    link(c, personal, "user_id", users, "id")
-    link(c, reports, "generated_by", users, "id", via=400)
-    return c, 1130, max(590, reports.y + reports.h + 40)
+    top = 150
+    users = table_box(c, "users", col_x(2), 40, COL_W)
+    docs = table_box(c, "documents", col_x(2), users.y + users.h + 46, COL_W)
+    under = {}
+    y = docs.y + docs.h + 40
+    for t in ("folders", "folder_documents", "formatting_presets", "user_presets"):
+        under[t] = table_box(c, t, col_x(2), y, COL_W)
+        y += under[t].h + 30
+    acct = stack(c, 0, ["roles", "user_profiles", "google_tokens", "notifications", "personalization_settings",
+                        "reports", "format_bindings"], top)
+    learn = stack(c, 1, ["formatting_actions", "ai_suggestions", "suggestion_feedback", "grammar_issues",
+                         "prediction_feedback"], top)
+    doct = stack(c, 3, ["document_tabs", "document_versions", "stored_images", "document_shares", "document_pins",
+                        "document_opens", "document_link_visits"], top)
 
+    uy, dy = users.row_y("id"), docs.row_y("id")
+    left2, right2 = col_x(2), col_x(2) + COL_W
+    bus01 = col_x(1) - GAP / 2                  # users bus between accounts and learning
+    d_left = col_x(1) + COL_W + 20              # documents bus, left of documents
+    u_left = left2 - 20                         # users lane, left of users
+    u_right = right2 + 16                       # users lane, right of the middle column (runs its full height)
+    d_right = col_x(3) - 22                     # documents bus, right of documents
+    bus3 = col_x(3) + COL_W + 34                # users bus right of the document tables
 
-def supabase_documents() -> tuple[Canvas, float, float]:
-    c = Canvas()
-    users = table_box(c, "users", 40, 40, 230, only=["id"])
-    docs = table_box(c, "documents", 360, 40, 300)
-    tabs = table_box(c, "document_tabs", 40, 160, 270)
-    versions = table_box(c, "document_versions", 40, 460, 270)
-    images = table_box(c, "stored_images", 40, 860, 270)
-    shares = table_box(c, "document_shares", 760, 40, 280)
-    pins = table_box(c, "document_pins", 760, 230, 280)
-    opens = table_box(c, "document_opens", 760, 360, 280)
-    visits = table_box(c, "document_link_visits", 760, 490, 280)
-    folders = table_box(c, "folders", 760, 690, 280)
-    fdocs = table_box(c, "folder_documents", 360, 760, 300)
-    link(c, docs, "user_id", users, "id")
-    link(c, tabs, "document_id", docs, "id")
-    link(c, versions, "document_id", docs, "id", via=335)
-    link(c, images, "document_id", docs, "id", via=345)
-    for box in (shares, pins, opens, visits):
-        link(c, box, "document_id", docs, "id", via=700 + [shares, pins, opens, visits].index(box) * 12)
-    link(c, fdocs, "document_id", docs, "id", via=690)
-    link(c, fdocs, "folder_id", folders, "folder_id")
-    link(c, folders, "parent_id", folders, "folder_id", via=1080)
-    return c, 1100, 1040
+    def line(points, label_start, sign_start, label_end=None, sign_end=0, dashed=False):
+        c.line(points, dashed=dashed)
+        mark(c, points[0][0], points[0][1], label_start, sign_start)
+        if label_end:
+            mark(c, points[-1][0], points[-1][1], label_end, sign_end)
 
+    # users
+    for b in acct.values():
+        for col in ("user_id", "decided_by", "generated_by"):
+            if has(b, col):
+                yb = b.row_y(col)
+                line([(b.x + b.w, yb), (bus01, yb), (bus01, STREET), (u_left, STREET), (u_left, uy), (left2, uy)], "N", 1)
+    for b in learn.values():
+        if has(b, "user_id"):
+            yb = b.row_y("user_id")
+            line([(b.x, yb), (bus01, yb), (bus01, STREET), (u_left, STREET), (u_left, uy), (left2, uy)], "N", -1)
+    for b in doct.values():
+        for col in ("user_id", "owner_id", "shared_with", "edited_by"):
+            if has(b, col):
+                yb = b.row_y(col)
+                line([(b.x + b.w, yb), (bus3, yb), (bus3, STREET), (u_right, STREET), (u_right, uy), (right2, uy)], "N", 1)
+    for b in (docs, under["folders"], under["user_presets"]):
+        yb = b.row_y("user_id")
+        line([(right2, yb), (u_right, yb), (u_right, uy), (right2, uy)], "N", 1)
+    mark(c, left2, uy, "1", -1)
+    mark(c, right2, uy, "1", 1)
 
-def supabase_classes() -> tuple[Canvas, float, float]:
-    c = Canvas()
-    users = table_box(c, "users", 40, 40, 230, only=["id"])
-    docs = table_box(c, "documents", 40, 160, 230, only=["id", "user_id"])
-    folders = table_box(c, "folders", 380, 40, 290)
-    enroll = table_box(c, "class_enrollments", 760, 40, 280)
-    reviews = table_box(c, "document_reviews", 380, 340, 290)
-    scans = table_box(c, "plagiarism_scans", 760, 200, 300)
-    matches = table_box(c, "plagiarism_matches", 760, 520, 300)
-    embeds = table_box(c, "document_embeddings", 380, 560, 290)
-    link(c, enroll, "folder_id", folders, "folder_id")
-    link(c, enroll, "student_id", users, "id", via=720)
-    link(c, reviews, "document_id", docs, "id")
-    link(c, reviews, "student_id", users, "id", via=330)
-    link(c, scans, "folder_id", folders, "folder_id", via=715)
-    link(c, matches, "scan_id", scans, "scan_id", via=1090)
-    link(c, embeds, "document_id", docs, "id", via=320)
-    link(c, embeds, "folder_id", folders, "folder_id", via=345)
-    return c, 1100, 900
+    # documents
+    for b in learn.values():
+        if has(b, "document_id"):
+            yb = b.row_y("document_id")
+            line([(b.x + b.w, yb), (d_left, yb), (d_left, dy), (left2, dy)], "N", 1)
+    for b in doct.values():
+        if has(b, "document_id"):
+            yb = b.row_y("document_id")
+            line([(b.x, yb), (d_right, yb), (d_right, dy), (right2, dy)], "N", -1)
+    mark(c, left2, dy, "1", -1)
+    mark(c, right2, dy, "1", 1)
 
-
-def supabase_learning() -> tuple[Canvas, float, float]:
-    c = Canvas()
-    docs = table_box(c, "documents", 40, 40, 230, only=["id", "user_id", "formatting_preset"])
-    presets = table_box(c, "formatting_presets", 40, 200, 260)
-    upresets = table_box(c, "user_presets", 40, 420, 260)
-    bindings = table_box(c, "format_bindings", 40, 690, 260)
-    actions = table_box(c, "formatting_actions", 390, 40, 280)
-    suggestions = table_box(c, "ai_suggestions", 390, 250, 280)
-    feedback = table_box(c, "suggestion_feedback", 390, 510, 280)
-    grammar = table_box(c, "grammar_issues", 760, 40, 280)
-    predictions = table_box(c, "prediction_feedback", 760, 290, 280)
-    link(c, actions, "document_id", docs, "id")
-    link(c, suggestions, "document_id", docs, "id", via=330)
-    link(c, feedback, "suggestion_id", suggestions, "suggestion_id", via=365)
-    link(c, grammar, "document_id", docs, "id", via=720)
-    link(c, predictions, "document_id", docs, "id", via=735)
+    # links inside a column
+    prof, roles = acct["user_profiles"], acct["roles"]
+    line([(prof.x, prof.row_y("role_id")), (22, prof.row_y("role_id")), (22, roles.row_y("role_id")), (roles.x, roles.row_y("role_id"))], "N", -1, "1", -1)
+    fb, sg = learn["suggestion_feedback"], learn["ai_suggestions"]
+    lane = col_x(1) - 14
+    line([(fb.x, fb.row_y("suggestion_id")), (lane, fb.row_y("suggestion_id")), (lane, sg.row_y("suggestion_id")), (sg.x, sg.row_y("suggestion_id"))], "N", -1, "1", -1)
+    fo, fd = under["folders"], under["folder_documents"]
+    line([(left2, fo.row_y("parent_id")), (left2 - 12, fo.row_y("parent_id")), (left2 - 12, fo.row_y("folder_id")), (left2, fo.row_y("folder_id"))], "N", -1, "1", -1)
+    line([(left2, fd.row_y("folder_id")), (left2 - 26, fd.row_y("folder_id")), (left2 - 26, fo.row_y("folder_id")), (left2, fo.row_y("folder_id"))], "N", -1)
+    line([(left2, fd.row_y("document_id")), (left2 - 40, fd.row_y("document_id")), (left2 - 40, dy), (left2, dy)], "N", -1)
     # Linked by key, not by a foreign key: a document names its preset, a user preset its base.
-    c.line([(40, docs.row_y("formatting_preset")), (22, docs.row_y("formatting_preset")), (22, presets.row_y("key")), (40, presets.row_y("key"))], dashed=True)
-    c.line([(40, upresets.row_y("base_key")), (14, upresets.row_y("base_key")), (14, presets.row_y("key")), (40, presets.row_y("key"))], dashed=True)
-    return c, 1080, 870
+    pre, upre = under["formatting_presets"], under["user_presets"]
+    lane = left2 - 54
+    c.line([(left2, docs.row_y("formatting_preset")), (lane, docs.row_y("formatting_preset")), (lane, pre.row_y("key")), (left2, pre.row_y("key"))], dashed=True)
+    c.line([(left2, upre.row_y("base_key")), (lane, upre.row_y("base_key")), (lane, pre.row_y("key"))], dashed=True)
+
+    bottom = max(b.y + b.h for b in [*acct.values(), *learn.values(), *doct.values(), *under.values()])
+    return c, bus3 + 30, bottom + 30
 
 
 # ── Redis ───────────────────────────────────────────────────────────────────
@@ -314,8 +338,7 @@ def main() -> None:
     parser.add_argument("--scale", type=float, default=4.0, help="device pixels per CSS pixel in the PNG")
     args = parser.parse_args()
     figures = {
-        "db_supabase_accounts": supabase_accounts(), "db_supabase_documents": supabase_documents(),
-        "db_supabase_learning": supabase_learning(),
+        "db_supabase": supabase_all(),
         "db_redis": redis_design(), "db_duckdb": duckdb_design(),
     }
     from playwright.sync_api import sync_playwright
