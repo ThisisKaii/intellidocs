@@ -10,6 +10,7 @@ import { groupVersionSessions, sessionLabel, versionBeforeSession, type VersionS
 import { authorColor } from '@/lib/authorColors'
 import { readFormatSnapshot } from '@/lib/formatSnapshot'
 import { DOCUMENT_SAVED_EVENT, type DocumentSavedDetail } from '@/lib/documentSavedEvent'
+import { ConfirmDialog } from '@/components/settings/ConfirmDialog'
 
 interface HistoryPanelProps {
   documentId: string | undefined
@@ -33,6 +34,8 @@ interface HistoryPanelProps {
 
 /** The reason of a snapshot the user named (the server counts these against the plan). */
 const NAMED_PREFIX = 'Named: '
+/** The reason of a version a restore saved: this prefix, then when the restored version was saved (server). */
+const RESTORED_PREFIX = 'restored:'
 
 /** Format a Supabase timestamptz into a short human-readable stamp. */
 function formatStamp(iso: string): string {
@@ -51,6 +54,10 @@ export function versionReasonLabel(reason: string | null | undefined): string | 
   if (reason === 'preset') return 'Saved when a formatting preset was applied'
   if (reason === 'before_tab_deleted') return 'Saved before a tab was deleted'
   if (reason.startsWith(NAMED_PREFIX)) return `Snapshot: ${reason.slice(NAMED_PREFIX.length)}`
+  if (reason.startsWith(RESTORED_PREFIX)) {
+    const when = new Date(reason.slice(RESTORED_PREFIX.length))
+    return Number.isNaN(when.getTime()) ? 'Restored an earlier version' : `Restored the version from ${formatStamp(when.toISOString())}`
+  }
   // Named versions ("Before the assistant: Page setup (…)"): the change, as it was described.
   const assistant = /^Before the assistant:\s*(.+)$/s.exec(reason)
   return assistant ? `Before the assistant changed: ${assistant[1]}` : reason
@@ -82,6 +89,8 @@ interface Comparison {
   color?: string
   pages?: Array<number | null>
   note?: string
+  /** A line above the changes, saying what they are compared with when that is not the obvious. */
+  lead?: string
 }
 
 /** What a comparison shows: the changes made in a version, or the version against the document now. */
@@ -132,6 +141,8 @@ export default function HistoryPanel({
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [restoringId, setRestoringId] = useState<string | null>(null)
+  // The version waiting for the user to confirm its restore, and what to do once it is restored.
+  const [confirmRestore, setConfirmRestore] = useState<{ version: DocumentVersion; after?: () => void } | null>(null)
   const [diffingId, setDiffingId] = useState<string | null>(null)
   const [comparison, setComparison] = useState<Comparison | null>(null)
   const [diffMode, setDiffMode] = useState<DiffMode>('version')
@@ -287,15 +298,23 @@ export default function HistoryPanel({
     setDiffingId(key)
     setComparison(null)
     try {
-      const before = versionBeforeSession(versions, session)
+      const earlier = versionBeforeSession(versions, session)
       const body = (await withBody(session.versions[0])).content
+      // The first session has nothing before it: what changed during it, from its first version on.
+      const first = session.versions[session.versions.length - 1]
+      const before = earlier ?? (session.versions.length > 1 ? first : null)
       if (!before) {
-        setComparison({ diff: null, note: 'This is the first session in your history, so there is nothing earlier to compare it with. Open a version and use "Compared with now" instead.' })
+        setComparison({ diff: null, note: 'This is the first version in your history, so there is nothing earlier to compare it with. Open it and use "Compared with now" instead.' })
         return
       }
       const diff = diffBlocks((await withBody(before)).content, body)
       const people = contributorSummary(session.versions)
-      setComparison({ diff, color: people.length === 1 ? authorColor(people[0].id) : undefined, pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)) })
+      setComparison({
+        diff,
+        color: people.length === 1 ? authorColor(people[0].id) : undefined,
+        pages: findPages?.(diff.hunks.map((hunk) => hunk.anchor)),
+        lead: earlier ? undefined : `The first session in your history: the changes since its first version (${formatStamp(first.created_at)}).`,
+      })
     } catch {
       setError('Could not load the versions to compare.')
       setDiffingId(null)
@@ -434,7 +453,7 @@ export default function HistoryPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleRestore(v)}
+                  onClick={() => setConfirmRestore({ version: v })}
                   disabled={restoringId === v.version_id}
                   style={{
                     display: 'inline-flex',
@@ -533,7 +552,7 @@ export default function HistoryPanel({
           </button>
           <button
             type="button"
-            onClick={() => void handleRestore(newest)}
+            onClick={() => setConfirmRestore({ version: newest })}
             disabled={restoringId === newest.version_id}
             style={diffButtonStyle(false)}
             title="Restore the document to how it was at the end of this session; open the session to restore an earlier version"
@@ -567,17 +586,17 @@ export default function HistoryPanel({
 
   function renderComparison(shown: Comparison, where: string): JSX.Element | null {
     if (shown.note) return <p className="change-summary">{shown.note}</p>
-    if (shown.diff && shown.diff.hunks.length === 0) return <p className="change-summary">No wording changed {where}: only formatting or layout, if anything.</p>
-    return shown.diff ? <ChangeList diff={shown.diff} color={shown.color} pages={shown.pages} variant="panel" /> : null
+    const lead = shown.lead ? <p className="change-summary">{shown.lead}</p> : null
+    if (shown.diff && shown.diff.hunks.length === 0) return <>{lead}<p className="change-summary">No wording changed {where}: only formatting or layout, if anything.</p></>
+    return shown.diff ? <>{lead}<ChangeList diff={shown.diff} color={shown.color} pages={shown.pages} variant="panel" /></> : null
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', padding: '0.5rem 0.75rem 1rem' }}>
-      <div
+      {/* Folded by default: open, it filled the panel and pushed the versions below the fold. */}
+      <details
+        data-testid="history-help"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
           padding: '0.5rem 0.625rem',
           borderRadius: '0.5rem',
           backgroundColor: 'var(--secondary)',
@@ -586,11 +605,14 @@ export default function HistoryPanel({
           lineHeight: 1.4,
         }}
       >
-        <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
-        <span>
+        <summary style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontWeight: 600, color: 'var(--foreground)', listStyle: 'none' }}>
+          <History style={{ width: '14px', height: '14px', flexShrink: 0, color: 'var(--primary)' }} />
+          How History works
+        </summary>
+        <p style={{ margin: '0.375rem 0 0' }}>
           Autosave snapshots capture the text plus the document formatting (page setup, headers/footers, formatting history). Before the assistant makes a big change, the document is saved here with a note saying what the change was, so you can Restore to just before it. Each version shows who edited it, each person in their own colour. “Changes” shows only the paragraphs that changed in that version, with the page they are on and a bar beside them in the colour of the person who made them (additions highlighted, removals struck through); “Compared with now” shows what changed since. Restore rolls back both text and formatting.
-        </span>
-      </div>
+        </p>
+      </details>
 
       {naming ? (
         <form
@@ -661,10 +683,32 @@ export default function HistoryPanel({
           onClose={() => setViewing(null)}
           versions={versions}
           onSelect={setViewing}
-          onRestore={(version) => { void handleRestore(version).then(() => setViewing(null)) }}
+          onRestore={(version) => setConfirmRestore({ version, after: () => setViewing(null) })}
           restoring={restoringId === viewing.version_id}
         />
       )}
+      <ConfirmDialog
+        open={confirmRestore !== null}
+        title="Restore this version?"
+        confirmLabel="Restore"
+        busy={confirmRestore !== null && restoringId === confirmRestore.version.version_id}
+        onCancel={() => setConfirmRestore(null)}
+        onConfirm={() => {
+          if (!confirmRestore) return
+          const { version, after } = confirmRestore
+          void handleRestore(version).then(() => {
+            setConfirmRestore(null)
+            after?.()
+          })
+        }}
+      >
+        {confirmRestore && (
+          <p className="m-0">
+            The document goes back to how it was on {formatStamp(confirmRestore.version.created_at)}, for everyone working on it.
+            The current text is kept in History, so you can restore it again.
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   )
 }

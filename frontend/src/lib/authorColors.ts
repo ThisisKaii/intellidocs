@@ -1,6 +1,7 @@
 /**
  * A fixed colour for each person in a document's history, as Google Docs gives every editor
  * one: the same person always gets the same colour, in the list and in the highlighted changes.
+ * No two are alike (a dark red and a brown sat beside the red and the orange and read as the same).
  */
 const AUTHOR_COLORS = [
   '#1a73e8', // blue
@@ -9,9 +10,9 @@ const AUTHOR_COLORS = [
   '#9334e6', // purple
   '#e37400', // orange
   '#12a4af', // teal
-  '#c5221f', // dark red
-  '#b06000', // brown
   '#e52592', // pink
+  '#827717', // olive
+  '#3f51b5', // indigo
 ] as const
 
 /** The colour of a person, from their user id. */

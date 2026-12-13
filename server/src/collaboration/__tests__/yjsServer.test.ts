@@ -31,6 +31,7 @@ jest.mock('../../models/documentTabModel', () => ({
 
 import * as decoding from 'lib0/decoding'
 import { attachCollaboration, closeAllRooms, CLOSE_NO_SAVED_JSON, CLOSE_ROOM_RESET, CLOSE_UNAUTHORIZED } from '../yjsServer'
+import { takeContributors } from '../../models/versionAuthorModel'
 
 const SEEDED = '11111111-1111-4111-8111-111111111111'
 const NO_JSON = '22222222-2222-4222-8222-222222222222'
@@ -133,6 +134,21 @@ describe('collaboration server', () => {
     typeInto(a.doc, ' A')
     typeInto(b.doc, ' B')
     await eventually(() => text(a.doc) === text(b.doc) && text(a.doc).includes(' A') && text(a.doc).includes(' B'))
+  })
+
+  it('credits in the history only the people who changed the document, not those who opened it', async () => {
+    takeContributors(SEEDED) // whatever earlier tests left
+    const owner = connect(SEEDED, 'owner-token')
+    const editor = connect(SEEDED, 'editor-token')
+    await Promise.all([synced(owner.provider), synced(editor.provider)])
+    typeInto(owner.doc, ' typed by the owner')
+    await eventually(() => text(editor.doc).includes('typed by the owner'))
+    await new Promise((r) => setTimeout(r, 100))
+    expect(takeContributors(SEEDED)).toEqual(['owner-token'])
+
+    typeInto(editor.doc, ' and the editor')
+    await eventually(() => text(owner.doc).includes('and the editor'))
+    expect(takeContributors(SEEDED)).toEqual(['editor-token'])
   })
 
   it('sends a read-only viewer the edits but drops what the viewer sends', async () => {

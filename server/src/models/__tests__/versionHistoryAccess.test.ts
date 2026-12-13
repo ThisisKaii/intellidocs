@@ -1,4 +1,5 @@
-import { checkpointDocumentVersion, getDocumentVersion, getDocumentVersions, restoreDocumentVersion } from '../documentModel'
+import { checkpointDocumentVersion, getDocumentVersion, getDocumentVersions, restoreDocumentVersion, snapshotDocumentVersion } from '../documentModel'
+import type { Document } from '../../types/index'
 
 /**
  * Who may read and restore a document's history: its owner and its editors, whether they were
@@ -57,8 +58,14 @@ function makeQuery(table: string): Record<string, unknown> {
 }
 
 jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn(() => ({ from: jest.fn((table: string) => makeQuery(table)) })) }))
+/** The throttle store: version times and the hash of each document's last saved text. */
+const redisStore = new Map<string, string>()
 jest.mock('../../utils/redisClient', () => ({
-  getRedisClient: jest.fn(async () => ({ get: async () => null, set: async () => 'OK', del: async () => 1 })),
+  getRedisClient: jest.fn(async () => ({
+    get: async (key: string) => redisStore.get(key) ?? null,
+    set: async (key: string, value: string) => { redisStore.set(key, value); return 'OK' },
+    del: async () => 1,
+  })),
 }))
 jest.mock('../userModel', () => ({ assertWithinStorageQuota: jest.fn(async () => undefined) }))
 jest.mock('../../utils/features', () => ({ professorFeaturesEnabled: () => false }))
@@ -79,6 +86,7 @@ beforeEach(() => {
   ]
   writes.updates = []
   writes.inserts = []
+  redisStore.clear()
 })
 
 describe('version history access', () => {
@@ -111,6 +119,23 @@ describe('version history access', () => {
     const restore = writes.updates.find((write) => write.table === 'documents')
     expect(restore?.payload).toMatchObject({ content: '<p>then</p>' })
     expect(restore?.filters).toMatchObject({ id: 'd1', user_id: OWNER })
+  })
+
+  it('records the restore as a version saved by whoever restored, after keeping the text it replaced', async () => {
+    await restoreDocumentVersion('d1', 'v1', INVITED)
+    const versions = writes.inserts.filter((write) => write.table === 'document_versions').map((write) => write.payload)
+    expect(versions).toHaveLength(2)
+    expect(versions[0]).toMatchObject({ content: '<p>now</p>', reason: 'autosave' })
+    expect(versions[1]).toMatchObject({ content: '<p>then</p>', edited_by: INVITED })
+    expect(String(versions[1].reason)).toMatch(/^restored:/)
+  })
+
+  it('adds no version for a save that changes nothing since the last one', async () => {
+    const doc = db.documents[0] as unknown as Document
+    await snapshotDocumentVersion(doc, 'autosave', true, OWNER)
+    redisStore.delete('version:d1:last') // past the throttle window
+    await snapshotDocumentVersion(doc, 'autosave', false, OWNER)
+    expect(writes.inserts.filter((write) => write.table === 'document_versions')).toHaveLength(1)
   })
 
   it('lets a link editor save a named version, recorded as theirs', async () => {

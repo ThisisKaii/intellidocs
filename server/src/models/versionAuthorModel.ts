@@ -10,11 +10,32 @@ const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SE
  */
 const pending = new Map<string, Set<string>>()
 
-/** Note that `userId` changed the document (or one of its tabs). */
+/** Note that `userId` changed the document (or one of its tabs). The latest editor is kept last. */
 export function noteContributor(documentId: string, userId: string): void {
   const set = pending.get(documentId) ?? new Set<string>()
+  set.delete(userId)
   set.add(userId)
   pending.set(documentId, set)
+}
+
+/** Live collaboration rooms open on each document (one per document, or one per tab). */
+const liveRooms = new Map<string, number>()
+
+/** The collaboration server opened (or closed) a room on the document. */
+export function markLiveRoom(documentId: string, open: boolean): void {
+  const count = (liveRooms.get(documentId) ?? 0) + (open ? 1 : -1)
+  if (count > 0) liveRooms.set(documentId, count)
+  else liveRooms.delete(documentId)
+}
+
+/**
+ * Who a save should credit. In a live room every edit reaches the server through the room, from the
+ * person who typed it, while the save comes from whichever open editor sends it: when someone has
+ * edited live since the last version, the saver is not credited for it. Otherwise (no live room, or
+ * a change that does not go through the room, such as the title) the saver is.
+ */
+export function saveCredit(documentId: string, saverId: string): string | undefined {
+  return liveRooms.has(documentId) && (pending.get(documentId)?.size ?? 0) > 0 ? undefined : saverId
 }
 
 /** Take (and clear) everyone noted on the document, with `editorId` included. */
@@ -45,7 +66,8 @@ export async function versionAuthorFields(
 ): Promise<{ edited_by?: string | null; contributors?: string[] }> {
   const contributors = takeContributors(doc.id, editorId)
   if (contributors.length === 0 && !editorId) return {}
-  return { edited_by: editorId ?? null, contributors }
+  // Without a saver to name (a live room's save), the person who edited last.
+  return { edited_by: editorId ?? contributors[contributors.length - 1] ?? null, contributors }
 }
 
 /** Display names for a set of user ids (name, else email), for the history list. */

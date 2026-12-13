@@ -1,6 +1,7 @@
 // Version authors are covered by versionAuthorModel.test.ts.
 jest.mock('../versionAuthorModel', () => ({
   noteContributor: jest.fn(),
+  saveCredit: jest.fn((_documentId: string, saverId: string) => saverId),
   versionAuthorFields: jest.fn(async () => ({})),
   namesFor: jest.fn(async () => new Map()),
 }))

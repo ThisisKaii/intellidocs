@@ -1,8 +1,8 @@
-import { isDocumentShared, namesFor, noteContributor, versionAuthorFields } from './versionAuthorModel'
+import { isDocumentShared, namesFor, noteContributor, saveCredit, versionAuthorFields } from './versionAuthorModel'
 import { professorFeaturesEnabled } from '../utils/features'
 import 'dotenv/config'
 import { createClient } from '@supabase/supabase-js'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { Document, CreateDocumentRequest, UpdateDocumentRequest, DocumentVersion, EditorJson, FormatSnapshot, PageNumberFormat, DocumentGenre, GenreSource } from '../types/index'
 import { getRedisClient } from '../utils/redisClient'
 import { isDestructiveBlankOverwrite } from '../utils/documentGuards'
@@ -15,7 +15,7 @@ import { genreForPreset } from '../utils/documentGenre'
 import { hasTabBreaks } from '../utils/documentTabs'
 // Circular on purpose: the tab model builds on this one, and whole-body saves of a tabbed document
 // re-sync its tabs. Only used inside functions, so the cycle is safe.
-import { restoreTabVersion, syncTabsFromBody } from './documentTabModel'
+import { checkpointTab, restoreTabVersion, syncTabsFromBody } from './documentTabModel'
 import { linkImagesToDocument, removeDocumentImages, removeImages, storeImage } from './imageStorageModel'
 
 export const supabase = createClient(
@@ -603,8 +603,9 @@ export async function updateDocument(
   // Snapshot the new state for the undo-lock version history (best-effort).
   const updated = data! as Document
   if (updated.content) {
-    noteContributor(updated.id, userId)
-    void snapshotDocumentVersion(updated, 'autosave', false, userId)
+    const credit = saveCredit(updated.id, userId)
+    if (credit) noteContributor(updated.id, credit)
+    void snapshotDocumentVersion(updated, 'autosave', false, credit)
   }
 
   return updated
@@ -689,10 +690,22 @@ export async function versionSnapshotDue(documentId: string): Promise<boolean> {
   return !raw || Date.now() - Number(raw) >= VERSION_THROTTLE_MS
 }
 
-/** Record that a document was just snapshotted (starts the throttle window). */
-export async function markVersionSnapshot(documentId: string): Promise<void> {
+/** Record that a document was just snapshotted (starts the throttle window), with the text it saved. */
+export async function markVersionSnapshot(documentId: string, content?: string): Promise<void> {
   const redis = await getRedisClient()
   await redis.set(`version:${documentId}:last`, String(Date.now()), { EX: 3600 })
+  if (content !== undefined) await redis.set(`version:${documentId}:hash`, contentHash(content), { EX: 3600 })
+}
+
+const contentHash = (content: string): string => createHash('sha1').update(content).digest('hex')
+
+/**
+ * True when `content` is what the last version of `key` already holds: a save that changes nothing
+ * (the editors re-saving a version just restored, say) adds no version of its own.
+ */
+export async function sameAsLastSnapshot(key: string, content: string): Promise<boolean> {
+  const redis = await getRedisClient()
+  return (await redis.get(`version:${key}:hash`)) === contentHash(content)
 }
 
 /** Trailing versions waiting for their throttle window to pass, by throttle key. */
@@ -732,6 +745,7 @@ export async function snapshotDocumentVersion(
   // (documentTabModel), and a skeleton restored as a version would empty every tab.
   if (hasTabBreaks(doc.content)) return
   try {
+    if (!force && (await sameAsLastSnapshot(doc.id, doc.content))) return
     if (!force && !(await versionSnapshotDue(doc.id))) {
       scheduleTrailingVersion(doc.id, async () => {
         const latest = await getDocumentById(doc.id, doc.user_id)
@@ -769,7 +783,7 @@ export async function snapshotDocumentVersion(
     if (error) {
       throw new Error(`Failed to snapshot document version: ${error.message}`)
     }
-    await markVersionSnapshot(doc.id)
+    await markVersionSnapshot(doc.id, doc.content)
   } catch {
     /* Version snapshotting is best-effort and must never break saves. */
   }
@@ -930,12 +944,18 @@ export async function restoreDocumentVersion(
   const version = await getDocumentVersionById(documentId, versionId, userId, shareToken)
   const reload = () => getDocumentForUser(documentId, userId, undefined, shareToken)
   // A version of one tab restores that tab only (migration 049).
+  // The restore is a version of its own, saved by whoever restored, so History shows who went back to what.
+  const reason = `${RESTORED_PREFIX}${version.created_at}`
   if (version.tab_id) {
     await restoreTabVersion(doc, { ...version, tab_id: version.tab_id })
     await invalidateDocumentCache(documentId)
+    await checkpointTab(doc, version.tab_id, reason, userId).catch(() => undefined)
     return reload()
   }
   const prefs = readFormatSnapshot(version.editor_prefs)
+
+  // Edits made since the last version would be lost by the restore: keep them as a version first.
+  if (!(await sameAsLastSnapshot(doc.id, doc.content).catch(() => false))) await snapshotDocumentVersion(doc, 'autosave', true)
 
   // A version saved before migration 037 has no JSON, so the restored HTML must load on its own:
   // null clears whatever JSON the document held.
@@ -981,5 +1001,9 @@ export async function restoreDocumentVersion(
     await invalidateDocumentCache(documentId)
     return reload()
   }
+  await snapshotDocumentVersion(restoredDoc, reason, true, userId)
   return restoredDoc
 }
+
+/** The reason of a version recorded by a restore: this prefix, then when the restored version was saved. */
+export const RESTORED_PREFIX = 'restored:'

@@ -1,4 +1,4 @@
-import { noteContributor } from '../models/versionAuthorModel'
+import { markLiveRoom, noteContributor } from '../models/versionAuthorModel'
 import type { Server } from 'http'
 import { randomUUID } from 'crypto'
 import { WebSocketServer, WebSocket, type RawData } from 'ws'
@@ -80,6 +80,8 @@ interface Connection {
 interface Room {
   /** A new id each time the room is created from the saved document. */
   epoch: string
+  /** The document the room belongs to (a tab's room too), for crediting saves in its history. */
+  documentId: string
   doc: Y.Doc
   awareness: awarenessProtocol.Awareness
   connections: Map<WebSocket, Connection>
@@ -99,14 +101,19 @@ function broadcast(room: Room, message: Uint8Array, except?: Connection): void {
   for (const conn of room.connections.values()) if (conn !== except) send(conn, message)
 }
 
-function createRoom(roomKey: string, json: unknown): Room {
+function createRoom(roomKey: string, documentId: string, json: unknown): Room {
   const doc = new Y.Doc()
   if (isPmDoc(json)) seedYDocFromJson(doc, json)
   const awareness = new awarenessProtocol.Awareness(doc)
   awareness.setLocalState(null)
-  const room: Room = { epoch: randomUUID(), doc, awareness, connections: new Map(), idleTimer: null }
+  const room: Room = { epoch: randomUUID(), documentId, doc, awareness, connections: new Map(), idleTimer: null }
+  markLiveRoom(documentId, true)
 
   doc.on('update', (update: Uint8Array, origin: unknown) => {
+    // Credit the person whose message changed the document. Their first sync reply also arrives as
+    // a sync message but changes nothing (no 'update'), so opening a document credits no one.
+    const from = origin as Connection | null
+    if (from && typeof from === 'object' && 'userId' in from && !from.readOnly) noteContributor(from.documentId, from.userId)
     const encoder = encoding.createEncoder()
     encoding.writeVarUint(encoder, MESSAGE_SYNC)
     syncProtocol.writeUpdate(encoder, update)
@@ -137,6 +144,7 @@ function createRoom(roomKey: string, json: unknown): Room {
 function destroyRoom(roomKey: string, room: Room): void {
   if (rooms.get(roomKey) !== room) return
   rooms.delete(roomKey)
+  markLiveRoom(room.documentId, false)
   room.awareness.destroy()
   room.doc.destroy()
 }
@@ -155,7 +163,6 @@ function handleMessage(room: Room, conn: Connection, data: Uint8Array): void {
       // Read-only connections (viewers, reviewing professors) receive edits but never send them.
       if (syncType === syncProtocol.messageYjsSyncStep2) syncProtocol.readSyncStep2(decoder, room.doc, conn)
       else if (syncType === syncProtocol.messageYjsUpdate) syncProtocol.readUpdate(decoder, room.doc, conn)
-      if (syncType !== syncProtocol.messageYjsSyncStep1) noteContributor(conn.documentId, conn.userId)
     }
     if (encoding.length(encoder) > 1) send(conn, encoding.toUint8Array(encoder))
     return
@@ -244,7 +251,7 @@ async function onConnection(ws: WebSocket, url: URL): Promise<void> {
       return
     }
     // Synchronous from here on, so two first visitors can never seed the same room twice.
-    room = createRoom(roomKey, savedJson)
+    room = createRoom(roomKey, documentId, savedJson)
   }
   if (room.idleTimer) {
     clearTimeout(room.idleTimer)

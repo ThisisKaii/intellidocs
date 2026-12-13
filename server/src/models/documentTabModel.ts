@@ -1,4 +1,4 @@
-import { noteContributor, versionAuthorFields } from './versionAuthorModel'
+import { noteContributor, saveCredit, versionAuthorFields } from './versionAuthorModel'
 import { randomUUID } from 'crypto'
 import type { CreateDocumentRequest, Document, EditorJson } from '../types/index'
 import { EDITOR_JSON_MAX_CHARS } from '../../schemas/documentSchemas'
@@ -11,6 +11,7 @@ import {
   getDocumentMetaForUser,
   invalidateDocumentCache,
   markVersionSnapshot,
+  sameAsLastSnapshot,
   scheduleTrailingVersion,
   supabase,
   versionSnapshotDue,
@@ -291,6 +292,7 @@ interface TabState {
 async function snapshotTab(doc: Document, tab: TabState, reason: string, force = false, editorId?: string): Promise<void> {
   const throttleKey = `${doc.id}:${tab.tab_id}`
   try {
+    if (!force && (await sameAsLastSnapshot(throttleKey, tab.content))) return
     if (!force && !(await versionSnapshotDue(throttleKey))) {
       // The tab's last edit still gets its version once the window passes (documentModel).
       scheduleTrailingVersion(throttleKey, async () => snapshotTab(doc, await getTab(doc.id, tab.tab_id), reason, false, editorId))
@@ -321,7 +323,7 @@ async function snapshotTab(doc: Document, tab: TabState, reason: string, force =
       ;({ error } = await supabase.from('document_versions').insert(row))
     }
     if (error) return
-    await markVersionSnapshot(throttleKey)
+    await markVersionSnapshot(throttleKey, tab.content)
   } catch {
     /* Version snapshots never break a save. */
   }
@@ -369,8 +371,9 @@ export async function saveTab(doc: Document, tabId: string, input: SaveTabInput,
   await invalidateDocumentCache(doc.id)
   // Positions run 0, 1, 2…: the first tab's text is the grid preview.
   if (existing.position === 0) await refreshPreview(doc.id, input.content)
-  if (editorId) noteContributor(doc.id, editorId)
-  void snapshotTab(doc, { ...existing, content: input.content, content_json: input.content_json ?? null }, 'autosave', false, editorId)
+  const credit = editorId ? saveCredit(doc.id, editorId) : undefined
+  if (credit) noteContributor(doc.id, credit)
+  void snapshotTab(doc, { ...existing, content: input.content, content_json: input.content_json ?? null }, 'autosave', false, credit)
   return data as TabSummary
 }
 

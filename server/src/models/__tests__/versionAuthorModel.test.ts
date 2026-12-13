@@ -12,7 +12,7 @@ jest.mock('@supabase/supabase-js', () => ({
   })),
 }))
 
-import { noteContributor, takeContributors, versionAuthorFields } from '../versionAuthorModel'
+import { markLiveRoom, noteContributor, saveCredit, takeContributors, versionAuthorFields } from '../versionAuthorModel'
 
 describe('versionAuthorModel', () => {
   beforeEach(() => {
@@ -42,6 +42,27 @@ describe('versionAuthorModel', () => {
 
   it('records nothing when no one is known (a system snapshot)', async () => {
     await expect(versionAuthorFields({ id: 'd1', share_token: null })).resolves.toEqual({})
+  })
+
+  it('in a live room, credits the people who typed rather than the editor that sent the save', async () => {
+    markLiveRoom('d1', true)
+    try {
+      expect(saveCredit('d1', 'maria')).toBe('maria') // nothing typed live yet: a title change, say
+      noteContributor('d1', 'ana')
+      expect(saveCredit('d1', 'maria')).toBeUndefined()
+      await expect(versionAuthorFields({ id: 'd1', share_token: null })).resolves.toEqual({ edited_by: 'ana', contributors: ['ana'] })
+    } finally {
+      markLiveRoom('d1', false)
+    }
+    noteContributor('d1', 'ana')
+    expect(saveCredit('d1', 'maria')).toBe('maria') // no live room: the saver typed it
+  })
+
+  it('names the person who edited last as the saver of a live room version', async () => {
+    noteContributor('d1', 'ana')
+    noteContributor('d1', 'ben')
+    noteContributor('d1', 'ana')
+    await expect(versionAuthorFields({ id: 'd1', share_token: null })).resolves.toEqual({ edited_by: 'ana', contributors: ['ben', 'ana'] })
   })
 
   it('treats a live share link as shared', async () => {
