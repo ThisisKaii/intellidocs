@@ -200,52 +200,58 @@ def sign_in(c: Canvas, role: Role, cx: float) -> float:
 
 
 def build(role: Role) -> tuple[str, float, float]:
+    """Sign-in down to the dashboard, then one row per action (the action, then its steps left to right), the
+    results line on the right down to the data stores. Rows rather than side-by-side columns, so the figure is
+    taller than wide and fills a portrait page (eight columns made it twice as wide as tall)."""
     c = Canvas()
-    col_w, gap = 168, 22
-    n = len(role.branches)
-    width = max(1610, n * col_w + (n - 1) * gap + 140)
-    cx = 640 if role.gate == "register" else width / 2 - 180
+    cx = 330
     dash_y = sign_in(c, role, cx)
 
-    left = (width - (n * col_w + (n - 1) * gap)) / 2 + col_w / 2
-    xs = [left + i * (col_w + gap) for i in range(n)]
-    bus_y = dash_y + 75
-    c.arrow([(cx, dash_y + 29), (cx, bus_y)], head=False)
-    c.arrow([(xs[0], bus_y), (xs[-1], bus_y)], head=False)
-    head_y = bus_y + 70
-    step_h, step_gap = 78, 40
-    longest = max(len(steps) for _, steps in role.branches)
-    data_bus = head_y + 30 + longest * (step_h + step_gap) + 30
-    for x, (name, steps) in zip(xs, role.branches):
-        c.arrow([(x, bus_y), (x, head_y - 30)])
-        c.box(x, head_y, col_w, 60, name, bold=True, size=14.5)
-        y_prev = head_y + 30
+    head_x, head_w = cx, 190
+    step_w, step_h, step_pitch = 210, 78, 250
+    first_step_x = head_x + 260
+    most = max(len(steps) for _, steps in role.branches)
+    results_x = first_step_x + (most - 1) * step_pitch + step_w / 2 + 50
+    width = max(1120.0, results_x + 60)
+    trunk_x = head_x - head_w / 2 - 50
+    row_pitch = step_h + 26
+    rows_top = dash_y + 29 + 70
+
+    # From the dashboard down the trunk to every action
+    ys = [rows_top + step_h / 2 + i * row_pitch for i in range(len(role.branches))]
+    c.arrow([(cx, dash_y + 29), (cx, dash_y + 55), (trunk_x, dash_y + 55), (trunk_x, ys[-1])], head=False)
+    data_y = ys[-1] + step_h / 2 + 40
+    for y, (name, steps) in zip(ys, role.branches):
+        c.arrow([(trunk_x, y), (head_x - head_w / 2, y)])
+        c.box(head_x, y, head_w, 60, name, bold=True, size=14.5)
+        x_prev = head_x + head_w / 2
         if not steps:
-            end_y = head_y + 30 + step_gap + 23
-            c.terminator(x, end_y, 130, 46, "End")
-            c.arrow([(x, y_prev), (x, end_y - 23)])
+            end_x = first_step_x - step_w / 2 + 65
+            c.arrow([(x_prev, y), (end_x - 65, y)])
+            c.terminator(end_x, y, 130, 46, "End")
             continue
         for i, rows in enumerate(steps):
-            y = head_y + 30 + step_gap + step_h / 2 + i * (step_h + step_gap)
-            c.box(x, y, col_w, step_h, rows, size=13.5)
-            c.arrow([(x, y_prev), (x, y - step_h / 2)])
-            y_prev = y + step_h / 2
-        c.arrow([(x, y_prev), (x, data_bus)], head=False)
+            x = first_step_x + i * step_pitch
+            c.box(x, y, step_w, step_h, rows, size=13.5)
+            c.arrow([(x_prev, y), (x - step_w / 2, y)])
+            x_prev = x + step_w / 2
+        c.arrow([(x_prev, y), (results_x, y)], head=False)
 
-    # Every result is saved, and the user returns to the dashboard.
-    last_with_steps = max(i for i, (_, steps) in enumerate(role.branches) if steps)
-    c.arrow([(xs[0], data_bus), (26, data_bus), (26, dash_y), (cx - 130, dash_y)])
+    # Every result is saved: the results line down the right to the data stores' line
+    with_steps = [y for y, (_, steps) in zip(ys, role.branches) if steps]
+    c.arrow([(results_x, with_steps[0]), (results_x, data_y)], head=False)
+    # ...and the user returns to the dashboard, up the left edge
+    c.arrow([(results_x, data_y), (26, data_y), (26, dash_y), (cx - 130, dash_y)])
     c.text(34, dash_y - 14, "Back to the dashboard", 13.5, "bold", anchor="start", italic=True)
 
-    # Data stores, side by side under the results line.
-    stores_top = data_bus + 55
+    # Data stores, side by side under the results line
+    stores_top = data_y + 60
     store_h = 70 + max(len(s.items) for s in role.stores) * 21 + 20
-    store_gap = 80
-    store_w = min(470, (width - 180 - (len(role.stores) - 1) * store_gap) / len(role.stores))
+    store_gap = 60
+    store_w = min(470, (width - 120 - (len(role.stores) - 1) * store_gap) / len(role.stores))
     total = len(role.stores) * store_w + (len(role.stores) - 1) * store_gap
     x0 = (width - total) / 2
     labelled = False
-    fed: list[float] = []
     for i, store in enumerate(role.stores):
         sx = x0 + i * (store_w + store_gap)
         mid = sx + store_w / 2
@@ -255,18 +261,13 @@ def build(role: Role) -> tuple[str, float, float]:
         for j, item in enumerate(store.items):
             c.text(mid, stores_top + 76 + j * 21, item, 13.5)
         if store.from_branches:
-            # Off any branch's line, so the arrow is not read as that branch's alone.
-            ax = mid + 45 if any(abs(mid - x) < 20 for x in xs) else mid
-            fed.append(ax)
-            c.arrow([(ax, data_bus), (ax, stores_top)])
+            c.arrow([(mid, data_y), (mid, stores_top)])
             if not labelled:
-                c.text(ax + 8, data_bus + 26, "store / retrieve", 13, italic=True, anchor="start")
+                c.text(mid + 8, data_y + 28, "store / retrieve", 13, italic=True, anchor="start")
                 labelled = True
         if store.from_previous:
             c.arrow([(sx - store_gap, stores_top + store_h / 2), (sx, stores_top + store_h / 2)])
             c.text(sx - store_gap / 2, stores_top + store_h / 2 - 16, store.from_previous, 12.5, italic=True)
-    # The results line joins every branch and reaches every store it feeds.
-    c.arrow([(min(fed + [xs[0]]), data_bus), (max(fed + [xs[last_with_steps]]), data_bus)], head=False)
     height = stores_top + store_h + 30
     return "".join(c.svg), width, height
 

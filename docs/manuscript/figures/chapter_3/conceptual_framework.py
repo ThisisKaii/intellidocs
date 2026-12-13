@@ -4,7 +4,9 @@ usage: ml/venv/Scripts/python docs/manuscript/figures/chapter_3/conceptual_frame
 
 Redrawn after the oral defense: the "User Outcomes & Productivity Benefits" box is gone (the panel found it
 biased), and behavioral tracking logs formatting actions, not keystrokes. Each process box keeps the
-Chapter II studies that support it.
+Chapter II studies that support it. Two lanes, as the system works: suggestions learned from the user's
+formatting actions, and typed commands, both ending in the application of the formatting; accepting or rejecting
+a suggestion is the feedback that retrains the user's model.
 """
 
 from __future__ import annotations
@@ -16,14 +18,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FONT = "'Times New Roman', Times, serif"
 
-PROCESS = [
-    ("Natural Language Command Interface", "(Raheja et al., 2023; Mathur et al., 2023; Suri et al., 2024)"),
-    ("Behavioral Tracking & Feature Extraction", "(Salemi et al., 2024; Huang et al., 2022)"),
-    ("Machine Learning Prediction Engine", "(Singh et al., 2023; Wang et al., 2023)"),
-    ("User Transparency & Suggestion Presentation", "(Rechkemmer & Yin, 2022)"),
-    ("Automated Formatting Application", "(approved suggestions are applied to the document)"),
-]
-LOOP = ("Continuous Improvement & System Learning", "(Salemi et al., 2024; Wang et al., 2023)")
+# Every process box is a Chapter II study's idea, with the studies that support it.
+COMMAND = ("Natural Language Command Interface", "(Raheja et al., 2023; Mathur et al., 2023; Suri et al., 2024)")
+TRACKING = ("Behavioral Tracking & Feature Extraction", "(Salemi et al., 2024; Huang et al., 2022)")
+ENGINE = ("Machine Learning Prediction Engine", "(Singh et al., 2023; Wang et al., 2024)")
+SUGGEST = ("User Transparency & Suggestion Presentation", "(Rechkemmer & Yin, 2022)")
+APPLY = ("Automated Formatting Application", "(accepted suggestions and confirmed commands are applied to the document)")
+LOOP = ("Continuous Improvement", "& System Learning", "(Salemi et al., 2024;", "Wang et al., 2024)")
 
 
 def text(x, y, s, size=15, weight="normal", italic=False, anchor="middle"):
@@ -43,78 +44,94 @@ def arrow(points, dashed=False):
     return f'<polyline points="{pts}" fill="none" stroke="#000" stroke-width="1.8"{dash} marker-end="url(#head)"/>'
 
 
+def box(out, x, y, w, h, title, cite, dashed=False):
+    out.append(rect(x, y, w, h, 1.8, dashed=dashed))
+    out.append(text(x + w / 2, y + h / 2 - 10, title, 16, "bold"))
+    out.append(text(x + w / 2, y + h / 2 + 16, cite, 13, italic=True))
+
+
 def build() -> tuple[str, int, int]:
+    """Input at the top; in the middle the two ways formatting reaches a document (the suggestions learned from
+    the user's behavior, and typed commands), both ending in its application; the formatted document at the
+    bottom. Accepting or rejecting a suggestion is the feedback that retrains the user's prediction model.
+    Top to bottom, so it fills the width of a portrait page with readable text (side by side it was a strip)."""
     out: list[str] = []
-    W, H = 1500, 900
-    # Column frames
-    in_x, in_w = 30, 300
-    pr_x, pr_w = 380, 700
-    out_x, out_w = 1130, 340
-    top, bottom = 30, 860
+    W = 1000
+    a_x, a_w = 60, 390             # the suggestion lane
+    b_x, b_w = 550, 390            # the command lane
+    bh, gap = 92, 46
 
     # Input
-    in_y, in_h = 330, 150
+    in_w, in_h = 460, 112
+    in_x, in_y = (W - in_w) / 2, 54
+    out.append(text(W / 2, in_y - 26, "INPUT", 18, "bold"))
     out.append(rect(in_x, in_y, in_w, in_h, 2))
-    out.append(text(in_x + in_w / 2, in_y + 38, "Document Content &", 16, "bold"))
-    out.append(text(in_x + in_w / 2, in_y + 60, "User Interactions", 16, "bold"))
-    out.append(text(in_x + in_w / 2, in_y + 92, "(Raheja et al., 2023; Mathur et al.,", 13, italic=True))
-    out.append(text(in_x + in_w / 2, in_y + 112, "2023; Suri et al., 2024)", 13, italic=True))
-    out.append(text(in_x + in_w / 2, in_y - 24, "INPUT", 18, "bold"))
+    out.append(text(W / 2, in_y + 36, "Document Content & User Interactions", 16, "bold"))
+    out.append(text(W / 2, in_y + 66, "(formatting actions and typed commands)", 13, italic=True))
 
-    # Process boxes
-    bx, bw, bh, gap = pr_x + 150, pr_w - 200, 78, 28
-    y = top + 70
-    centers = []
-    for title, cite in PROCESS:
-        out.append(rect(bx, y, bw, bh, 1.8))
-        out.append(text(bx + bw / 2, y + 28, title, 16, "bold"))
-        out.append(text(bx + bw / 2, y + 54, cite, 13, italic=True))
-        centers.append(y + bh / 2)
-        y += bh + gap
-    for i in range(len(PROCESS) - 1):
-        a = top + 70 + i * (bh + gap) + bh
-        out.append(arrow([(bx + bw / 2, a), (bx + bw / 2, a + gap)]))
-    # Feedback loop
-    loop_y = y + 20
-    out.append(rect(bx, loop_y, bw, bh, 1.8, dashed=True))
-    out.append(text(bx + bw / 2, loop_y + 28, LOOP[0], 16, "bold"))
-    out.append(text(bx + bw / 2, loop_y + 54, LOOP[1], 13, italic=True))
-    # loop feeds the prediction engine (third box) on the left side
-    engine_y = centers[2]
-    out.append(arrow([(bx, loop_y + bh / 2), (bx - 40, loop_y + bh / 2), (bx - 40, engine_y), (bx, engine_y)], dashed=True))
-    mid = (loop_y + bh / 2 + centers[3]) / 2
-    out.append(text(pr_x + 14, mid, "retrain the", 12.5, italic=True, anchor="start"))
-    out.append(text(pr_x + 14, mid + 16, "per-user model", 12.5, italic=True, anchor="start"))
-    # The process frame, sized to what it holds
-    frame_bottom = loop_y + bh + 34
-    out.insert(0, text(pr_x + pr_w / 2, top + 28, "INTELLIDOCS CORE PROCESSING", 18, "bold"))
+    # Core processing frame
+    pr_x, pr_w = 30, W - 60
+    top = in_y + in_h + 60
+    rows = [top + 92 + i * (bh + gap) for i in range(4)]
+    center = lambda i: rows[i] + bh / 2
+    out.append(text(W / 2, top + 30, "INTELLIDOCS CORE PROCESSING", 18, "bold"))
+    out.append(text(a_x + a_w / 2 - 10, top + 66, "Formatting suggestions", 14, italic=True, anchor="end"))
+    out.append(text(b_x + 130 + 10, top + 66, "Formatting commands", 14, italic=True, anchor="start"))
+
+    # Input -> both lanes
+    split_y = in_y + in_h + 30
+    lane_a, lane_b = a_x + a_w / 2, b_x + 130
+    out.append(arrow([(W / 2, in_y + in_h), (W / 2, split_y)]))
+    out.append(f'<line x1="{lane_a}" y1="{split_y}" x2="{lane_b}" y2="{split_y}" stroke="#000" stroke-width="1.8"/>')
+    out.append(arrow([(lane_a, split_y), (lane_a, rows[0])]))
+    out.append(arrow([(lane_b, split_y), (lane_b, rows[0])]))
+
+    # Suggestion lane: tracking -> prediction -> suggestion shown with its confidence
+    box(out, a_x, rows[0], a_w, bh, *TRACKING)
+    box(out, a_x, rows[1], a_w, bh, *ENGINE)
+    box(out, a_x, rows[2], a_w, bh, *SUGGEST)
+    out.append(arrow([(lane_a, rows[0] + bh), (lane_a, rows[1])]))
+    out.append(arrow([(lane_a, rows[1] + bh), (lane_a, rows[2])]))
+
+    # Command lane: the typed command goes to its application once confirmed
+    box(out, b_x, rows[0], b_w, bh, *COMMAND)
+    cmd_x = b_x + b_w - 36
+    out.append(arrow([(cmd_x, rows[0] + bh), (cmd_x, rows[3])]))
+    out.append(text(cmd_x - 8, rows[3] - gap / 2 + 4, "confirmed", 13, italic=True, anchor="end"))
+
+    # Both end in the application of the formatting
+    box(out, a_x, rows[3], b_x + b_w - a_x, bh, *APPLY)
+    out.append(arrow([(lane_a, rows[2] + bh), (lane_a, rows[3])]))
+    out.append(text(lane_a + 8, rows[2] + bh + gap / 2 + 4, "accepted", 13, italic=True, anchor="start"))
+
+    # The feedback loop, between the lanes: accept or reject in, a retrained per-user model out
+    lp_x, lp_w = b_x, b_w - 84
+    lp_y, lp_h = rows[1], rows[2] + bh - rows[1]
+    out.append(rect(lp_x, lp_y, lp_w, lp_h, 1.8, dashed=True))
+    for k, (line, size, weight, italic) in enumerate([(LOOP[0], 16, "bold", False), (LOOP[1], 16, "bold", False),
+                                                      (LOOP[2], 13, "normal", True), (LOOP[3], 13, "normal", True)]):
+        out.append(text(lp_x + lp_w / 2, lp_y + lp_h / 2 - 34 + k * 22 + (8 if k > 1 else 0), line, size, weight, italic=italic))
+    mid_x = (a_x + a_w + lp_x) / 2
+    out.append(arrow([(a_x + a_w, center(2)), (lp_x, center(2))], dashed=True))
+    out.append(text(mid_x, center(2) - 22, "accept /", 12.5, italic=True))
+    out.append(text(mid_x, center(2) - 8, "reject", 12.5, italic=True))
+    out.append(arrow([(lp_x, center(1)), (a_x + a_w, center(1))], dashed=True))
+    out.append(text(mid_x, center(1) - 10, "retrain", 12.5, italic=True))
+
+    frame_bottom = rows[3] + bh + 30
     out.insert(0, rect(pr_x, top, pr_w, frame_bottom - top, 2, dashed=True))
 
-    # Input -> process
-    out.append(arrow([(in_x + in_w, in_y + in_h / 2), (bx, in_y + in_h / 2)]))
-
-    # Output
-    out.append(text(out_x + out_w / 2, 250 - 24, "OUTPUT", 18, "bold"))
-    sys_y, sys_h = 250, 120
-    out.append(rect(out_x, sys_y, out_w, sys_h, 2))
-    out.append(text(out_x + out_w / 2, sys_y + 46, "THE INTELLIDOCS", 17, "bold"))
-    out.append(text(out_x + out_w / 2, sys_y + 70, "SYSTEM", 17, "bold"))
-    doc_y, doc_h = 450, 150
-    out.append(rect(out_x + 70, doc_y, out_w - 140, doc_h, 2))
+    # Output: the formatted document
+    doc_w, doc_h = 150, 160
+    dx, dy = (W - doc_w) / 2, frame_bottom + 74
+    out.append(arrow([(W / 2, rows[3] + bh), (W / 2, dy)]))
+    out.append(text(W / 2 + 14, frame_bottom + 34, "OUTPUT", 18, "bold", anchor="start"))
+    out.append(rect(dx, dy, doc_w, doc_h, 2))
     for k in range(5):
-        lx = out_x + 100
-        out.append(f'<line x1="{lx}" y1="{doc_y + 30 + k * 20}" x2="{out_x + out_w - 100}" y2="{doc_y + 30 + k * 20}" stroke="#000" stroke-width="1.2"/>')
-    out.append(text(out_x + out_w / 2, doc_y + doc_h + 26, "FINAL DOCUMENT", 16, "bold"))
-    out.append(arrow([(out_x + out_w / 2, sys_y + sys_h), (out_x + out_w / 2, doc_y)]))
-    # Automated formatting -> system
-    af_y = centers[4]
-    out.append(arrow([(bx + bw, af_y), (out_x - 20, af_y), (out_x - 20, sys_y + sys_h / 2), (out_x, sys_y + sys_h / 2)]))
-    # User feedback from the output back to the learning loop
-    fb_y = loop_y + bh / 2
-    out.append(arrow([(out_x + out_w / 2, doc_y + doc_h + 46), (out_x + out_w / 2, fb_y), (bx + bw, fb_y)], dashed=True))
-    out.append(text(out_x + out_w / 2 + 10, fb_y - 30, "User feedback", 13.5, "bold", anchor="start"))
-    out.append(text(out_x + out_w / 2 + 10, fb_y - 12, "(accept / reject)", 13, italic=True, anchor="start"))
-    return "".join(out), W, int(frame_bottom + 30)
+        y = dy + 32 + k * 24
+        out.append(f'<line x1="{dx + 24}" y1="{y}" x2="{dx + doc_w - 24}" y2="{y}" stroke="#000" stroke-width="1.2"/>')
+    out.append(text(W / 2, dy + doc_h + 26, "FORMATTED DOCUMENT", 16, "bold"))
+    return "".join(out), W, int(dy + doc_h + 50)
 
 
 def render_svg() -> str:
