@@ -3,6 +3,7 @@ import { NAMED_SNAPSHOT_PREFIX } from '../models/usageModel'
 import { assertCanCreateDocument, assertCanNameSnapshot, getPlanContext, sendPlanLimit } from '../skills/checkPlanAllowance'
 import * as documentModel from '../models/documentModel'
 import * as documentTabModel from '../models/documentTabModel'
+import * as linkVisitModel from '../models/linkVisitModel'
 import { hasTabBreaks } from '../utils/documentTabs'
 import { resolvePendingSharesByUser } from '../models/shareModel'
 import { CreateDocumentRequest, UpdateDocumentRequest } from '../types/index'
@@ -146,7 +147,10 @@ export async function getSharedDocuments(req: Request, res: Response) {
     }
 
     const documents = await documentModel.getSharedDocuments(userId)
-    res.json(documents)
+    // Documents opened by link, while that link still works (an invite or a code already lists the rest).
+    const listed = new Set(documents.map((d) => d.id))
+    const byLink = await linkVisitModel.listLinkVisitedDocuments(userId).catch(() => [])
+    res.json([...documents, ...byLink.filter((d) => !listed.has(d.id))])
   } catch {
     res.status(500).json({ error: 'Internal server error' })
   }
@@ -248,6 +252,8 @@ export async function getDocument(req: Request, res: Response): Promise<void> {
     // Whether this caller may save: a reviewing professor can read a submission but not edit it,
     // so the client opens it read-only instead of showing an editor whose saves would be refused.
     const canEdit = await documentModel.canEditDocument(document, userId, shareToken)
+    // Opened by link: list it under "Shared with me" (never blocks opening).
+    if (shareToken) await linkVisitModel.recordLinkVisit(userId, document, shareToken).catch(() => undefined)
     // A document split into chapter tabs lists them (without their bodies); [] for every other document.
     const tabs = hasTabBreaks(document.content) ? await documentTabModel.listTabs(document.id) : []
     res.status(200).json({ ...document, can_edit: canEdit, tabs })

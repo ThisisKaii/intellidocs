@@ -154,6 +154,8 @@ export interface DocumentRecord {
   share_token?: string | null
   share_expires_at?: string | null
   shared_by?: string
+  /** Set on a "Shared with me" item the caller opened by link: it opens through that link (`?share=`). */
+  link_token?: string
   /** When the caller last opened this document; set only on items of the "Recent" list. */
   last_opened_at?: string
   created_at: string

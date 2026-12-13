@@ -62,6 +62,17 @@ interface DriveItem {
   pinned: boolean
   /** Student's display name — present for class folder documents (professor view). */
   ownerName?: string | null
+  /** Opened by link: it opens through that link again. */
+  linkToken?: string
+}
+
+/** Where a document opens: with its share link when it is listed through one. */
+function documentPath(item: DriveItem, readOnly: boolean): string {
+  const query = new URLSearchParams()
+  if (readOnly) query.set('readonly', '1')
+  if (item.linkToken) query.set('share', item.linkToken)
+  const qs = query.toString()
+  return `/document/${item.id}${qs ? `?${qs}` : ''}`
 }
 
 interface DriveTableProps {
@@ -352,6 +363,7 @@ export function DriveTable({
         },
         pinned: Boolean(pinnedIds?.has(d.id)),
         ownerName: d.owner_display_name,
+        linkToken: d.link_token,
       })),
     [documents, pinnedIds],
   )
@@ -363,7 +375,7 @@ export function DriveTable({
 
   const handleDoubleClick = useCallback((item: DriveItem) => {
     if (item.kind === 'file') {
-      navigate(readOnlyView ? `/document/${item.id}?readonly=1` : `/document/${item.id}`)
+      navigate(documentPath(item, readOnlyView))
     } else {
       const folder = folders.find((f) => f.folder_id === item.id)
       if (folder) onOpenFolder(folder)
@@ -1003,7 +1015,7 @@ export function DriveTable({
                         <>
                           <button
                             title="Open (view only)"
-                            onClick={(e) => { e.stopPropagation(); navigate(`/document/${item.id}?readonly=1`) }}
+                            onClick={(e) => { e.stopPropagation(); navigate(documentPath(item, true)) }}
                             className="flex items-center justify-center w-8 h-8 rounded-full bg-transparent text-muted-foreground border-none cursor-pointer transition-colors hover:bg-secondary"
                           >
                             <Eye className="size-4" />
