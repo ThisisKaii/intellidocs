@@ -14,9 +14,21 @@ function tokenFor(sessionId: string): string {
 
 describe('isLoginVerified', () => {
   beforeEach(() => {
+    process.env.SIGN_IN_CODE_ENABLED = 'true'
     jest.mocked(isMailConfigured).mockReturnValue(true)
     jest.mocked(isSessionVerified).mockResolvedValue(false)
     jest.mocked(isTrustedDevice).mockResolvedValue(false)
+  })
+
+  afterAll(() => {
+    delete process.env.SIGN_IN_CODE_ENABLED
+  })
+
+  it('skips the step unless the server switches it on', async () => {
+    delete process.env.SIGN_IN_CODE_ENABLED
+    expect(await isLoginVerified(tokenFor('s0'), 'u1', undefined)).toBe(true)
+    process.env.SIGN_IN_CODE_ENABLED = 'false'
+    expect(await isLoginVerified(tokenFor('s0'), 'u1', undefined)).toBe(true)
   })
 
   it('refuses a sign-in that has not entered the code on an unknown device', async () => {

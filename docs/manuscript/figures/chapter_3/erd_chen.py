@@ -41,7 +41,6 @@ A: dict[str, list[str]] = {
                   "page_size", "margins", "genre", "page_layout", "is_deleted", "created_at"],
     "folders": ["folder_id (PK)", "user_id (FK)", "parent_id (FK)", "name", "created_at", "updated_at"],
     "folder_documents": ["folder_id (PK, FK)", "document_id (PK, FK)", "added_at"],
-    "trusted_devices": ["id (PK)", "user_id (FK)", "token_hash", "label", "last_used_at", "expires_at"],
     "google_tokens": ["id (PK)", "user_id (FK)", "access_token", "refresh_token", "expiry_date", "updated_at"],
     "notifications": ["notification_id (PK)", "user_id (FK)", "type", "title", "message", "read", "created_at"],
     "reports": ["report_id (PK)", "generated_by (FK)", "report_type", "parameters", "file_path", "generated_at"],
@@ -69,6 +68,7 @@ A: dict[str, list[str]] = {
                             "paragraph_index", "paragraph_text", "embedding", "char_start", "char_end"],
     "document_pins": ["user_id (PK, FK)", "document_id (PK, FK)", "pinned_at"],
     "document_opens": ["user_id (PK, FK)", "document_id (PK, FK)", "last_opened_at"],
+    "document_link_visits": ["document_id (PK, FK)", "user_id (PK, FK)", "share_token", "visited_at"],
 }
 
 
@@ -298,7 +298,7 @@ def build() -> tuple[float, float]:
 
     # ── users' children: a first row, then a second row reached down the left edge ────────────────
     bus1, row1 = 780, 960
-    kids1 = [("trusted_devices", "remembers", "N"), ("google_tokens", "authorizes", "1"), ("notifications", "receives", "N"), ("reports", "generates", "N"),
+    kids1 = [("google_tokens", "authorizes", "1"), ("notifications", "receives", "N"), ("reports", "generates", "N"),
              ("format_bindings", "defines", "N"), ("personalization_settings", "customizes", "N"),
              ("prediction_feedback", "gives", "N"), ("formatting_actions", "performs", "N")]
     xs1 = row_positions([k[0] for k in kids1], 90)
@@ -331,6 +331,8 @@ def build() -> tuple[float, float]:
     line([(dxs[-1], dbus1), (right_edge, dbus1), (right_edge, dbus2), (p1, dbus2)])
     child(dbus2, p1, "pinned in", 1650, "document_pins")
     child(dbus2, p2, "opened in", 1650, "document_opens")
+    p3 = p2 + column_width("document_opens") + 40
+    child(dbus2, p3, "opened by link in", 1650, "document_link_visits")
     return right_edge + 40, LOWEST[0] + 40
 
 

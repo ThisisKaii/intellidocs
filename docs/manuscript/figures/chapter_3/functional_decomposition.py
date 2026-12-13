@@ -40,7 +40,7 @@ MODULES: dict[str, list[tuple[str, list[str]]]] = {
         ("Originality Check", ["Against own documents", "Against web sources", "AI judge review"]),
         ("Subscription and Usage", ["Free, Basic and Pro plans", "Buy or renew (30 days)", "Weekly usage limits",
                                     "Switch to Free"]),
-        ("Account Management", ["Profile and avatar", "Password and two-factor", "Remembered devices",
+        ("Account Management", ["Profile and avatar", "Password and two-factor",
                                 "Student verification", "Export data, delete account"]),
     ],
     "Administrator": [
@@ -50,7 +50,7 @@ MODULES: dict[str, list[tuple[str, list[str]]]] = {
         ("Document Overview", ["Search all documents", "View author and activity"]),
     ],
 }
-AUTH = ["Register (email)", "Confirm email code", "Log in (email or Google)", "Device verification code",
+AUTH = ["Register (email)", "Confirm email code", "Log in (email or Google)",
         "Two-factor code", "Log out"]
 
 BOX_H = 46

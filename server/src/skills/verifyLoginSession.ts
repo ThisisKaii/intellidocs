@@ -1,7 +1,7 @@
 import { isSessionVerified, markSessionVerified } from '../models/loginCodeModel'
 import { isTrustedDevice } from '../models/trustedDeviceModel'
 import { tokenSessionId } from '../utils/tokenClaims'
-import { loginCodeAvailable } from './sendLoginCode'
+import { signInCodeRequired } from './sendLoginCode'
 
 /**
  * True when a signed-in request may go ahead: its sign-in passed the email code, or it comes from
@@ -9,7 +9,7 @@ import { loginCodeAvailable } from './sendLoginCode'
  * is not set up the step is skipped, so nobody is locked out of a deployment without SMTP.
  */
 export async function isLoginVerified(token: string, userId: string, deviceToken: string | undefined): Promise<boolean> {
-  if (!loginCodeAvailable()) return true
+  if (!signInCodeRequired()) return true
   const sessionId = tokenSessionId(token)
   if (!sessionId) return true
   try {

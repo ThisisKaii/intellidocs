@@ -18,7 +18,6 @@ import { ProfileSection } from '@/components/settings/ProfileSection'
 import { EmailSection } from '@/components/settings/EmailSection'
 import { PasswordSection } from '@/components/settings/PasswordSection'
 import { TwoFactorAuthSection } from '@/components/settings/TwoFactorAuthSection'
-import { TrustedDevicesSection } from '@/components/settings/TrustedDevicesSection'
 import { ConnectedAccountsSection } from '@/components/settings/ConnectedAccountsSection'
 import { EditorPersonalizationSection } from '@/components/settings/EditorPersonalizationSection'
 import { AcademicVerificationSection } from '@/components/settings/AcademicVerificationSection'
@@ -138,7 +137,8 @@ export default function SettingsPage(): JSX.Element {
               <>
                 <PasswordSection />
                 <TwoFactorAuthSection />
-                <TrustedDevicesSection />
+                {/* Remembered devices (components/settings/TrustedDevicesSection) belong to the emailed sign-in code,
+                    which is off unless the server sets SIGN_IN_CODE_ENABLED=true; the list is hidden with it. */}
                 <ConnectedAccountsSection />
               </>
             )}

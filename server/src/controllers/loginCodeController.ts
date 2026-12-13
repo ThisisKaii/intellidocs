@@ -2,7 +2,7 @@ import type { Response } from 'express'
 import type { AuthenticatedRequest } from '../types/express'
 import { checkLoginCode, loginCodeState, markSessionVerified } from '../models/loginCodeModel'
 import { forgetTrustedDevices, listTrustedDevices, rememberDevice } from '../models/trustedDeviceModel'
-import { loginCodeAvailable, maskEmail, sendLoginCode } from '../skills/sendLoginCode'
+import { maskEmail, sendLoginCode, signInCodeRequired } from '../skills/sendLoginCode'
 import { isLoginVerified } from '../skills/verifyLoginSession'
 import { tokenSessionId } from '../utils/tokenClaims'
 
@@ -34,7 +34,7 @@ export async function startLoginCode(req: AuthenticatedRequest, res: Response): 
     const sessionId = tokenSessionId(token)
     const deviceHeader = req.headers['x-device-token']
     const deviceToken = typeof deviceHeader === 'string' ? deviceHeader : undefined
-    if (!loginCodeAvailable() || !sessionId || (await isLoginVerified(token, user.id, deviceToken))) {
+    if (!signInCodeRequired() || !sessionId || (await isLoginVerified(token, user.id, deviceToken))) {
       res.json({ required: false })
       return
     }

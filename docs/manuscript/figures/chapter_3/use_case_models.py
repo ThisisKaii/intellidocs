@@ -48,7 +48,7 @@ MODELS: list[Model] = [
     Model(1, "Authenticate Account", [("User", [
         Base("Register Account", [(INCLUDE, "Confirm Email with Code")]),
         Base("Log In", [(INCLUDE, "Validate Credentials"), (EXTEND, "Sign In with Google"),
-                        (EXTEND, "Enter Device Verification Code"), (EXTEND, "Enter Two-Factor Code")]),
+                        (EXTEND, "Enter Two-Factor Code")]),
         Base("Log Out"),
     ])]),
     Model(2, "Manage Documents", [("User", [

@@ -271,7 +271,7 @@ def settings(page) -> None:
             (page.get_by_role("link", name="Back to documents"), "Back to documents", "right", 60),
         ])
     if want("09_security"):
-        page.set_viewport_size({"width": 1440, "height": 1100})
+        page.set_viewport_size({"width": 1440, "height": 900})
         page.goto(BASE + "/settings?section=security")
         time.sleep(3)
         pw = page.locator("input[type=password]")
@@ -279,7 +279,6 @@ def settings(page) -> None:
             ([pw.nth(0), pw.nth(2)], "Change password", "right", 60),
             (btn(page, "Update password"), "Update password", "right", 60),
             (btn(page, "Enable Authenticator App"), "Two-factor authentication", "right", 60),
-            (page.locator('[data-testid="trusted-devices"]'), "Remembered devices", "right", 40),
         ])
         page.set_viewport_size({"width": 1440, "height": 900})
     if want("10_editor_ai"):

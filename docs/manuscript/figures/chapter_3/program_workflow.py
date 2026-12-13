@@ -62,14 +62,14 @@ ROLES = [
         (["Share", "Document"], [["Invite by email, link", "or code; edit together", "in real time"]]),
         (["Check", "Originality"], [["Against own documents", "and web sources"]]),
         (["Plans and", "Billing"], [["Buy or renew Basic", "or Pro (30 days);", "weekly usage"]]),
-        (["Settings"], [["Profile, password,", "two-factor, devices,", "student verification"]]),
+        (["Settings"], [["Profile, password,", "two-factor,", "student verification"]]),
         (["Log Out"], []),
     ], [
         Store("Supabase", "(PostgreSQL and Storage)", ["accounts, profiles, roles and plans", "documents, tabs and versions",
-              "folders and shares", "remembered devices", "suggestion feedback",
+              "folders and shares", "suggestion feedback",
               "Storage: pictures, user models"]),
         Store("Redis", "(fast, short-lived data)", ["behavior event lists", "learned formats per user and genre",
-              "sign-in and confirmation codes", "weekly plan usage, AI quotas", "caches, Google Drive import queue"]),
+              "email confirmation codes", "weekly plan usage, AI quotas", "caches, Google Drive import queue"]),
         Store("DuckDB", "(behavior analytics)", ["behavior_events", "formatting_features", "(per user and genre)"],
               from_branches=False, from_previous="aggregated"),
     ]),
@@ -166,19 +166,10 @@ def sign_in(c: Canvas, role: Role, cx: float) -> float:
     c.arrow([(cx, login_y + 27), (cx, valid_y - 46)])
     c.arrow([(cx - 95, valid_y), (cx - 230, valid_y), (cx - 230, login_y), (cx - 100, login_y)])
     c.label(cx - 160, valid_y - 12, "No")
-    # A device the system does not recognize must enter the emailed verification code.
-    device_y = valid_y + 125
-    c.decision(cx, device_y, ["Device", "recognized?"])
-    c.arrow([(cx, valid_y + 46), (cx, device_y - 46)])
-    c.label(cx + 16, valid_y + 63, "Yes", "start")
-    c.box(cx + 360, device_y, 250, 62, ["Enter the emailed code;", "remember device (30 days)"], bold=True)
-    c.arrow([(cx + 95, device_y), (cx + 235, device_y)])
-    c.label(cx + 122, device_y - 12, "No")
-    factor_y = device_y + 135
+    factor_y = valid_y + 135
     c.decision(cx, factor_y, ["Two-factor", "turned on?"])
-    c.arrow([(cx, device_y + 46), (cx, factor_y - 46)])
-    c.label(cx + 16, device_y + 62, "Yes", "start")
-    c.arrow([(cx + 360, device_y + 31), (cx + 360, device_y + 76), (cx + 4, device_y + 76)])
+    c.arrow([(cx, valid_y + 46), (cx, factor_y - 46)])
+    c.label(cx + 16, valid_y + 63, "Yes", "start")
     c.box(cx + 360, factor_y, 250, 54, ["Enter authentication code"], bold=True)
     c.arrow([(cx + 95, factor_y), (cx + 235, factor_y)])
     c.label(cx + 122, factor_y - 12, "Yes")

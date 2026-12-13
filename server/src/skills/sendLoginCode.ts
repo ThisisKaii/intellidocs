@@ -20,6 +20,14 @@ export function loginCodeAvailable(env: NodeJS.ProcessEnv = process.env): boolea
   return isMailConfigured(env) || loginCodeDevEcho(env)
 }
 
+/**
+ * The emailed code on sign-in (on a device not yet remembered). Kept, but off unless SIGN_IN_CODE_ENABLED=true:
+ * sign-in is email and password, or Google. The code that confirms a new account's email is separate.
+ */
+export function signInCodeRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.SIGN_IN_CODE_ENABLED === 'true' && loginCodeAvailable(env)
+}
+
 /** Hide most of an address: juan.delacruz@gmail.com → ju***@gmail.com. */
 export function maskEmail(email: string): string {
   const [name, domain] = email.split('@')
