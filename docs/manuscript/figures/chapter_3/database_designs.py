@@ -231,7 +231,13 @@ def supabase_all() -> tuple[Canvas, float, float]:
     c.line([(left2, upre.row_y("base_key")), (lane, upre.row_y("base_key")), (lane, pre.row_y("key"))], dashed=True)
 
     bottom = max(b.y + b.h for b in [*acct.values(), *learn.values(), *doct.values(), *under.values()])
-    return c, bus3 + 30, bottom + 30
+    # Legend: what the two kinds of line mean.
+    ly = bottom + 34
+    c.line([(40, ly), (100, ly)])
+    c.text(112, ly, "foreign key (N = the referencing table, 1 = the referenced one)", 13, anchor="start")
+    c.line([(40, ly + 26), (100, ly + 26)], dashed=True)
+    c.text(112, ly + 26, "linked by a stored key, not a foreign key: a document's preset, a user preset's base preset", 13, anchor="start")
+    return c, bus3 + 30, ly + 26 + 30
 
 
 # ── Redis ───────────────────────────────────────────────────────────────────
