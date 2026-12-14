@@ -108,7 +108,7 @@ def annotate(page, marks) -> None:
           svg.appendChild(head);
           const t = document.createElement('div');
           t.textContent = m.label;
-          t.style.cssText = `position:absolute;color:#fff;background:${red};font:600 15px Arial,sans-serif;` +
+          t.style.cssText = `position:absolute;color:#fff;background:${red};font:700 16px 'Times New Roman',Times,serif;` +
             'padding:4px 9px;border-radius:5px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)';
           layer.appendChild(t);
           const w = t.getBoundingClientRect().width, h = t.getBoundingClientRect().height;
@@ -196,6 +196,8 @@ def signed_out(browser) -> None:
             (btn(page, "Sign in", True), "Sign in", "left", 70),
             (page.get_by_role("link", name="Create one"), "Create an account", "right", 60),
         ])
+    # The emailed sign-in code is off unless the server sets SIGN_IN_CODE_ENABLED=true; its screen only then.
+    if want("05_code"):
         mark = log_size()
         btn(page, "Sign in", True).click()
         page.wait_for_selector('[data-testid="login-code-input"]', timeout=60000)
@@ -483,9 +485,10 @@ def editor(page) -> None:
         panel_tab(page, "History")
         shot(page, "26_history", [
             (page.locator('[data-testid="save-snapshot"]'), "Save snapshot", "left", 60),
-            (page.locator('[data-testid="view-version"]').first, "View", "left", 60),
-            (btn(page, "Changes", True).first, "Changes", "below", 60),
-            (btn(page, "Restore", True).first, "Restore", "below", 110),
+            # The last session's buttons: the panel is empty below it, so the labels cover nothing.
+            (btn(page, "View", True).last, "View", "below", 50),
+            (btn(page, "Changes", True).last, "Changes", "below", 110),
+            (btn(page, "Restore", True).last, "Restore", "below", 170),
         ])
     if want("24_suggestions"):
         open_doc(page, DOC_SUGGEST)
